@@ -397,8 +397,11 @@ def wait_done(session_id: str, timeout: float = 240.0,
     return False
 
 
-def plan(project: str, goal: str) -> dict:
-    """Analyze the request with the model and produce a visible plan."""
+def plan(project: str, goal: str, agent: str | None = None) -> dict:
+    """Analyze the request with the model and produce a visible plan.
+
+    AF-06.1: `agent` scopes the injected memory context exactly like
+    generate/fix; callers without an agent keep the previous behavior."""
     if not (goal or "").strip():
         raise OcError(400, "هدف پروژه خالی است")
     sid, _ = _ensure_session(project, PLAN_TITLE_PREFIX,
@@ -417,7 +420,7 @@ def plan(project: str, goal: str) -> dict:
 ## ساختار فایل‌ها (درخت)
 ## مراحل پیاده‌سازی (شماره‌دار، کوتاه)
 """)
-    resp = prompt(project, sid, instruction)
+    resp = prompt(project, sid, instruction, agent=agent)
     return {"session_id": sid, "message_id": resp["message_id"],
             "state": "planning"}
 
@@ -492,8 +495,12 @@ def _meta_type_label(project: str) -> str:
     return TYPES.get(_meta_type(project), "نامشخص")
 
 
-def fix_request(project: str, errors: list[dict], cycle_no: int) -> dict:
-    """Send real error report to the build session (engine's repair step)."""
+def fix_request(project: str, errors: list[dict], cycle_no: int,
+                agent: str | None = None) -> dict:
+    """Send real error report to the build session (engine's repair step).
+
+    AF-06.1: `agent` scopes the injected memory context exactly like
+    generate; callers without an agent keep the previous behavior."""
     sid = generation_session(project)
     if not sid:
         raise OcError(400, "نشست تولید برای این پروژه وجود ندارد")
@@ -505,7 +512,7 @@ def fix_request(project: str, errors: list[dict], cycle_no: int) -> dict:
         + TYPE_REQUIREMENTS.get(_meta_type(project), "")
         + "\n".join(lines)
         + f" (دوره اصلاح #{cycle_no})")
-    resp = prompt(project, sid, instruction)
+    resp = prompt(project, sid, instruction, agent=agent)
     return {"session_id": sid, "message_id": resp["message_id"]}
 
 

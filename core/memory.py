@@ -21,6 +21,7 @@ import os
 import re
 import threading
 import time
+import unicodedata
 from datetime import datetime
 from pathlib import Path
 
@@ -29,7 +30,13 @@ import core.config as config
 _lock = threading.RLock()
 _STORE = config.PROJECT_ROOT / "data" / "memory.json"
 
-_NS_RE = re.compile(r"^(agent:[a-z0-9][a-z0-9_-]{1,31}|project:[A-Za-z0-9][A-Za-z0-9_-]{0,47}|global)$")
+_NS_RE = re.compile(r"^(agent:[a-z0-9][a-z0-9_-]{1,31}|global)$")
+# AF-06.1 — project namespaces accept the SAME names as real projects
+# (core.config.PROJECT_NAME_RE): Persian/Arabic-range letters (U+0600–U+06FF),
+# latin letters, digits, space, hyphen, underscore — 1..64 chars, no
+# leading/trailing space. The ns string is only a JSON dict key (never a
+# filesystem path), so Persian names are safe and stable.
+_NS_PROJ_RE = re.compile(r"^[\w](?:[\w \-]{0,62}[\w\-])?$")
 _KEY_MAX = 80
 _VALUE_MAX = 4000
 _NS_ENTRY_CAP = 200
@@ -71,8 +78,21 @@ def _save(mem: dict) -> None:
     tmp.replace(_STORE)
 
 
+def _canonical_ns(ns: str) -> str:
+    """Stable canonical form of a namespace: NFC + outer-strip. Existing
+    (latin) entries are unaffected; Persian names always map to the same key."""
+    return unicodedata.normalize("NFC", str(ns or "")).strip()
+
+
 def _check_ns(ns: str) -> None:
-    if not _NS_RE.match(ns or ""):
+    ns = _canonical_ns(ns)
+    if ns.startswith("project:"):
+        if not _NS_PROJ_RE.match(ns[len("project:"):]):
+            raise MemoryError(400, "نام پروژهٔ فضای‌نام نامعتبر است "
+                                   "(حداکثر ۶۴ کاراکتر؛ حروف فارسی/انگلیسی، "
+                                   "رقم، فاصله، خط تیره)")
+        return
+    if not _NS_RE.match(ns):
         raise MemoryError(400, "فضای نامعتبر (agent:نام یا project:نام یا global)")
 
 
@@ -90,6 +110,7 @@ def _evict(entries: dict) -> None:
 # ------------------------------------------------------------- key/value ----
 
 def set_value(ns: str, key: str, value: str, by: str = "panel") -> dict:
+    ns = _canonical_ns(ns)
     _check_ns(ns)
     key = str(key or "").strip()
     if not key or len(key) > _KEY_MAX:
@@ -109,6 +130,7 @@ def set_value(ns: str, key: str, value: str, by: str = "panel") -> dict:
 
 
 def get_value(ns: str, key: str) -> dict | None:
+    ns = _canonical_ns(ns)
     _check_ns(ns)
     with _lock:
         e = _load()["ns"].get(ns, {}).get(str(key or "").strip())
@@ -116,6 +138,7 @@ def get_value(ns: str, key: str) -> dict | None:
 
 
 def delete_value(ns: str, key: str) -> dict:
+    ns = _canonical_ns(ns)
     _check_ns(ns)
     key = str(key or "").strip()
     with _lock:
@@ -149,6 +172,7 @@ def list_namespaces() -> list[dict]:
 
 def namespace_dump(ns: str) -> dict:
     """All entries of one namespace (human-facing ISO timestamps)."""
+    ns = _canonical_ns(ns)
     _check_ns(ns)
     with _lock:
         space = _load()["ns"].get(ns, {})
@@ -267,8 +291,8 @@ def build_context(project: str, agent: str | None = None) -> str:
     try:
         with _lock:
             spaces = dict(_load().get("ns") or {})
-        proj_ns = f"project:{project}" if project else None
-        agent_ns = f"agent:{agent}" if agent else None
+        proj_ns = f"project:{_canonical_ns(project)}" if project else None
+        agent_ns = f"agent:{_canonical_ns(agent)}" if agent else None
 
         sections: list[tuple[str, str, dict]] = []  # (label, ns, entries)
         if proj_ns and isinstance(spaces.get(proj_ns), dict):

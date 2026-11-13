@@ -937,6 +937,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         project = str(data.get("project", "")).strip()
         goal = str(data.get("goal", "")).strip()
+        # AF-06.1: optional agent selection scopes the memory context
+        agent = str(data.get("agent") or "").strip() or None
         if not _Name.match(project):
             self._error(400, "پروژه نامعتبر")
             return
@@ -949,7 +951,7 @@ class Handler(BaseHTTPRequestHandler):
             self._error(400, rc["note"])
             return
         try:
-            res = factory.plan(project, goal)
+            res = factory.plan(project, goal, agent=agent)
         except OcError as exc:
             self._error(exc.status, exc.message)
             return
@@ -1538,6 +1540,8 @@ class Handler(BaseHTTPRequestHandler):
             self._error(400, "invalid JSON body")
             return
         project = str(data.get("project", "")).strip()
+        # AF-06.1: optional agent selection scopes the memory context
+        agent = str(data.get("agent") or "").strip() or None
         if not _Name.match(project):
             self._error(400, "پروژه نامعتبر")
             return
@@ -1557,7 +1561,8 @@ class Handler(BaseHTTPRequestHandler):
         else:
             backup_path = exporter.backup(project).get("path")
             for attempt in range(1, attempts + 1):
-                req = factory.fix_request(project, res["errors"], attempt)
+                req = factory.fix_request(project, res["errors"], attempt,
+                                          agent=agent)
                 done = factory.wait_done(req["session_id"], timeout=240,
                                          since_message_id=req["message_id"])
                 cycles.append({"attempt": attempt, "wait_ok": done,
@@ -1593,7 +1598,8 @@ class Handler(BaseHTTPRequestHandler):
                 errs = before.get("errors", [])
                 if not backup_path:
                     backup_path = exporter.backup(project).get("path")
-                req = factory.fix_request(project, errs, attempts + 1)
+                req = factory.fix_request(project, errs, attempts + 1,
+                                          agent=agent)
                 done = factory.wait_done(req["session_id"], timeout=240,
                                          since_message_id=req["message_id"])
                 cycles.append({"attempt": "functional", "wait_ok": done,

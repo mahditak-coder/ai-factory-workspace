@@ -276,7 +276,8 @@ def _execute(task: dict, worker_id: str) -> None:
         if errors:
             log.info("task %s: acceptance red — one functional fix round", tid)
             try:
-                fx = factory.fix_request(project, errors, cycle_no=2)
+                fx = factory.fix_request(project, errors, cycle_no=2,
+                                         agent=agent_name)
             except OcError as exc:
                 _fail(f"دور اصلاح ناموفق: {exc.message}",
                       result={"session_id": sid, "cycles": cycles,
