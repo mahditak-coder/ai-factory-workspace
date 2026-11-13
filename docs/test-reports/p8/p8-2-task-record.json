@@ -1,0 +1,38 @@
+{
+ "id": "t-203127-1591",
+ "project": "p8-app-demo",
+ "agent": "builder",
+ "goal": "اپلیکیشن «کارهای روز من» بساز: لیست کارهای روزانهٔ فارسی RTL؛ افزودن کار با فرم (input + دکمه)؛ ذخیره در localStorage؛ کلیک روی کار آن را انجام‌شده/برگشت می‌کند؛ دکمهٔ حذف برای هر کار؛ شمارندهٔ کارهای باقی‌مانده. پایهٔ PWA را دست‌نخورده نگه دار (manifest.json، sw.js، پوشهٔ icons) و فقط index.html، style.css و app.js را کامل و زیبا کن.",
+ "state": "done",
+ "claimed_by": "w1",
+ "attempts": 1,
+ "max_attempts": 2,
+ "error": null,
+ "result": {
+  "session_id": "ses_e3997aeebffePzL729gfPXzwSH",
+  "agent": "builder",
+  "cycles": 1,
+  "testrun": {
+   "ok": true,
+   "ran": true,
+   "no_coverage": false,
+   "own_tests": {
+    "ran": false,
+    "note": "فایل آزمون (tests/test_*.py) یافت نشد"
+   },
+   "contract": {
+    "ran": true,
+    "ok": true,
+    "no_coverage": false,
+    "note": "تست قرارداد عملکردی «نوع pwa» اجرا شد",
+    "errors": []
+   },
+   "note": "تست قرارداد عملکردی «نوع pwa» اجرا شد"
+  },
+  "duration_s": 96.7
+ },
+ "created": 1794330087.5262997,
+ "started": 1794330087.6545463,
+ "finished": 1794330184.324819,
+ "updated": 1794330184.324819
+}

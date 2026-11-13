@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UI1-COPY-TEST</title>
+<link rel="stylesheet" href="http://127.0.0.1:8580/workspace.css">
+</head>
+<body class="ws">
+<div id="errBar" hidden></div>
+<div id="ocBadge" class="wspill st-bad">⬤</div>
+<div id="usage"></div>
+<div id="chat" class="ws-chat"></div>
+<pre id="results">PENDING</pre>
+<script src="http://127.0.0.1:8580/work.js"></script>
+<script>
+"use strict";
+/* ═══ UI-1 test driver — فقط منطق کپی را با work.js واقعی می‌آزماید ═══ */
+const RESULTS = [];
+const PAGE_ERRORS = [];
+window.addEventListener("error", (e) => PAGE_ERRORS.push("error: " + e.message));
+window.addEventListener("unhandledrejection", (e) => PAGE_ERRORS.push("rejection: " + String(e.reason)));
+
+function rec(name, pass, detail) { RESULTS.push({ name, pass: !!pass, detail: String(detail || "") }); }
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/* کلایپ‌بورد قابل کنترل */
+let clipboardMock = { enabled: false, text: null, reject: false };
+Object.defineProperty(navigator, "clipboard", {
+  configurable: true,
+  get() { return clipboardMock.enabled ? {
+    writeText: async (t) => {
+      if (clipboardMock.reject) throw new DOMException("denied", "NotAllowedError");
+      clipboardMock.text = t;
+    }
+  } : undefined; }
+});
+let execCmdOriginal = document.execCommand.bind(document);
+let execCmdResult = null;
+let fallbackCaptured = null;
+document.execCommand = (cmd) => {
+  if (cmd !== "copy") return execCmdOriginal(cmd);
+  if (execCmdResult === null) return execCmdOriginal(cmd);
+  const ta = document.querySelector("textarea");
+  fallbackCaptured = ta ? ta.value : null;      // متن واقعیِ در حال کپی در مسیر جایگزین
+  return execCmdResult;
+};
+
+const SHORT = "سلام! این یک پاسخ کوتاه آزمایشی است.";
+const PARTS_LONG = [
+  Array.from({length: 40}, (_, i) => `${i+1}. مورد فهرست ${i+1} — توضیح نسبتاً بلند برای واقعی‌شدن طول پیام و آزمون کپی کامل در محتوای چندبخشی`).join("\n"),
+  "پاراگراف اول بخش دوم.\nپاراگراف دوم بخش دوم با چند خط.\n" + "متن تکراری برای طول بیشتر. ".repeat(120),
+  Array.from({length: 60}, (_, i) => `- نکتهٔ ${i+1}: مقدار ${i*i}`).join("\n"),
+].join("\n\n");
+const CODE_TEXT = "این کد را استفاده کن:\n\n```python\ndef greet(name):\n    msg = f\"سلام {name}!\"\n    return msg\n\nprint(greet(\"دنیا\"))\n```\n\nو بعد خروجی را ببین.";
+const XSS_TEXT = "این <b>پررنگ</b> است و <script>alert(1)<\/script> و & و \"quotes\"";
+
+function histMsg(texts, withReasoning) {
+  return {
+    type: "assistant", created: Date.now(), model: "test-model",
+    tokens: { input: 111, output: 222 },
+    parts: [
+      ...(withReasoning ? [{ type: "reasoning", text: "تفکر داخلی مدل — نباید کپی شود" }] : []),
+      ...texts.map((t) => ({ type: "text", text: t })),
+    ],
+  };
+}
+async function clickCopy(bubbleIdx) {
+  const btns = document.querySelectorAll("#chat .bubble.assistant .copybtn");
+  btns[bubbleIdx === undefined ? btns.length - 1 : bubbleIdx].click();
+  await sleep(60);
+}
+function lastBtn() {
+  const b = document.querySelectorAll("#chat .bubble.assistant .copybtn");
+  return b[b.length - 1];
+}
+
+(async () => {
+  try {
+    /* ── T1: پاسخ کوتاه تاریخچه — بدون تفکر مدل ── */
+    clipboardMock = { enabled: true, text: null, reject: false };
+    renderHistory([histMsg([SHORT], false)]);
+    await clickCopy();
+    rec("T1 کپی پاسخ کوتاه", clipboardMock.text === SHORT,
+      JSON.stringify(clipboardMock.text || "").slice(0, 120));
+
+    /* ── T2: پاسخ طولانی چندبخشی + تفکر مدل (نباید کپی شود) ── */
+    clipboardMock = { enabled: true, text: null, reject: false };
+    renderHistory([histMsg(PARTS_LONG.split("\n\n"), true)]);
+    await clickCopy();
+    rec("T2 کپی کامل پاسخ طولانی", clipboardMock.text === PARTS_LONG,
+      `len=${(clipboardMock.text || "").length} vs ${PARTS_LONG.length}`);
+
+    /* ── T3: پاسخ دارای کد ── */
+    clipboardMock = { enabled: true, text: null, reject: false };
+    renderHistory([histMsg([CODE_TEXT], false)]);
+    await clickCopy();
+    rec("T3 کپی پاسخ کددار", clipboardMock.text === CODE_TEXT,
+      JSON.stringify((clipboardMock.text || "").slice(0, 80)));
+
+    /* ── T4: پیام تاریخچه + بازکردن مجدد نشست (بدون دکمهٔ تکراری) ── */
+    clipboardMock = { enabled: true, text: null, reject: false };
+    renderHistory([histMsg([SHORT], false)]);
+    renderHistory([histMsg([SHORT], false)]);       // شبیه بازکردن دوبارهٔ نشست
+    const btnCount = document.querySelectorAll("#chat .copybtn").length;
+    await clickCopy(0);
+    rec("T4 تاریخچه/بازکردن مجدد: کپی + بدون تکرار دکمه",
+      clipboardMock.text === SHORT && btnCount === 1,
+      `buttons=${btnCount} copy=${JSON.stringify((clipboardMock.text || "").slice(0, 40))}`);
+
+    /* ── T5: پاسخ جدید زنده (deltas) ── */
+    clipboardMock = { enabled: true, text: null, reject: false };
+    renderHistory([]);                               // chat خالی
+    assistantShell();
+    appendModelText("session.text.delta", { data: { delta: "خط اول پاسخ زنده.\n" } }, true);
+    appendModelText("session.text.delta", { data: { delta: "خط دوم با ```code```" } }, true);
+    appendModelText("session.text.delta", { data: { delta: "\nخط سوم پایانی." } }, true);
+    closeAssistant();
+    const liveBubble = document.querySelector("#chat .bubble.assistant:last-child");
+    const hasBtn = !!liveBubble.querySelector(".copybtn");
+    await clickCopy();
+    const expectedLive = "خط اول پاسخ زنده.\nخط دوم با ```code```\nخط سوم پایانی.";
+    rec("T5 پاسخ جدید پس از تولید: دکمه + کپی کامل", hasBtn && clipboardMock.text === expectedLive,
+      `btn=${hasBtn} copy=${JSON.stringify((clipboardMock.text || "").slice(0, 60))}`);
+
+    /* ── T6: هیچ عنصر UI در متن کپی نیست ── */
+    clipboardMock = { enabled: true, text: null, reject: false };
+    renderHistory([histMsg([SHORT], true)]);
+    await clickCopy();
+    const bad = ["⧉ کپی", "کپی متن پاسخ", "تفکر مدل", "پاسخ ·", "test-model", "111", "222", "شما ·", "پایان پاسخ", "در حال کار"];
+    const leaked = bad.filter((s) => (clipboardMock.text || "").includes(s));
+    rec("T6 بدون عناصر رابط کاربری در متن", leaked.length === 0,
+      leaked.length ? ("نشت: " + leaked.join(",")) : "تمیز");
+
+    /* ── T7: fallback بدون Clipboard API ── */
+    clipboardMock = { enabled: false, text: null, reject: false };   // navigator.clipboard → undefined
+    execCmdResult = true; fallbackCaptured = null;
+    renderHistory([histMsg([CODE_TEXT], false)]);
+    await clickCopy();
+    const taLeft = document.querySelectorAll("textarea").length;
+    rec("T7 fallback execCommand: کپی + پاک‌سازی textarea",
+      fallbackCaptured === CODE_TEXT && taLeft === 0,
+      `taLeft=${taLeft} copy=${JSON.stringify((fallbackCaptured || "").slice(0, 40))}`);
+
+    /* ── T8: شکست صادقانه (بدون API و بدون execCommand) ── */
+    clipboardMock = { enabled: false, text: null, reject: false };
+    execCmdResult = false;
+    renderHistory([histMsg([SHORT], false)]);
+    await clickCopy();
+    const failBtn = lastBtn();
+    const failStateNow = failBtn.textContent.includes("کپی نشد") && failBtn.classList.contains("copyerr");
+    await sleep(1800);                                // بازگشت به حالت عادی
+    const restored = failBtn.textContent.includes("کپی") && !failBtn.textContent.includes("نشد");
+    rec("T8 شکست صادقانه + بازگشت دکمه", failStateNow && restored,
+      `failState=${failStateNow} restored=${restored} title=${failBtn.title}`);
+    execCmdResult = null;
+
+    /* ── T9: پیام خالی — هیچ موفقیت کاذب ── */
+    clipboardMock = { enabled: true, text: null, reject: false };
+    renderHistory([{ type: "assistant", created: Date.now(), parts: [] }]);
+    await clickCopy();
+    rec("T9 پیام بدون متن: شکست صادقانه", lastBtn().textContent.includes("متنی نبود"),
+      lastBtn().textContent);
+
+    /* ── T10: ایمنی HTML (esc) + کپی verbatim ── */
+    clipboardMock = { enabled: true, text: null, reject: false };
+    renderHistory([histMsg([XSS_TEXT], false)]);
+    const noInjected = !document.querySelector("#chat .bubble.assistant b") &&
+                       !document.querySelector("#chat .bubble.assistant script");
+    await clickCopy();
+    rec("T10 ایمنی HTML + کپی verbatim",
+      noInjected && clipboardMock.text === XSS_TEXT,
+      `injected=${!noInjected} copy=${JSON.stringify((clipboardMock.text || "").slice(0, 50))}`);
+
+    /* ── T11: موبایل 360px — اندازهٔ لمسی و چیدمان ── */
+    renderHistory([histMsg([SHORT], false)]);
+    const mb = lastBtn();
+    const cs = getComputedStyle(mb);
+    const mh = parseFloat(cs.minHeight), mw = parseFloat(cs.minWidth);
+    const foot = mb.parentElement;
+    const footDisplay = getComputedStyle(foot).display;
+    rec("T11 موبایل: هدف لمسی + footer", mh >= 28 && mw >= 60 && footDisplay === "flex" &&
+      foot.classList.contains("msgfoot"),
+      `minH=${mh}px minW=${mw}px footDisplay=${footDisplay}`);
+
+    /* ── T12: بازخورد موفقیت و بازگشت ── */
+    clipboardMock = { enabled: true, text: null, reject: false };
+    await clickCopy();                                 // همان دکمهٔ T11
+    const okNow = lastBtn().textContent.includes("کپی شد") && lastBtn().classList.contains("copyok");
+    await sleep(1800);
+    const backNormal = lastBtn().textContent === "⧉ کپی";
+    rec("T12 بازخورد «کپی شد» + بازگشت", okNow && backNormal, `ok=${okNow} back=${backNormal}`);
+  } catch (e) {
+    rec("EXCEPTION", false, (e && e.stack) || String(e));
+  }
+  RESULTS.push({ name: "PAGE_ERRORS", pass: PAGE_ERRORS.length === 0, detail: PAGE_ERRORS.join(" | ") || "none" });
+  document.getElementById("results").textContent = JSON.stringify(RESULTS, null, 1);
+  document.title = RESULTS.every((r) => r.pass) ? "ALL-PASS" : "HAS-FAIL";
+})();
+</script>
+</body>
+</html>

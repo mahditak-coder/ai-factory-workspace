@@ -1,0 +1,179 @@
+{
+ "project": "af02-android-test",
+ "releases": [
+  {
+   "id": "rel-20261113-150047",
+   "kind": "aab",
+   "state": "built",
+   "signed": true,
+   "sign_verified": false,
+   "package": "com.aifactory.test",
+   "version": "2.0.0-vc2",
+   "created": "2026-11-13T15:00:47",
+   "history": [
+    "built"
+   ],
+   "artifacts": {
+    "aab": {
+     "file": "app-release.aab",
+     "size": 4310,
+     "sha256": "8e6acae5b112e1575c40570517e13c83ef98721fa26652844551dc64c5ec3013"
+    },
+    "universal_apk": {
+     "file": "universal.apk",
+     "size": 12557,
+     "sha256": "5efbfe8451325b318f5114c032236b38628f4bec9e481f4bab2d126d874352b2"
+    }
+   }
+  },
+  {
+   "id": "rel-20261113-150034",
+   "kind": "apk",
+   "state": "submitted",
+   "signed": true,
+   "sign_verified": true,
+   "package": "com.aifactory.test",
+   "version": "2.0.0-vc2",
+   "created": "2026-11-13T15:00:34",
+   "history": [
+    "built",
+    "signed",
+    "validated",
+    "store_ready",
+    "submitted"
+   ],
+   "artifacts": {
+    "apk": {
+     "file": "app-release.apk",
+     "size": 16785,
+     "sha256": "d0b8fa3d76c432b4ac28ab00c8c7039c8b9bb67f27288fb94ec08acc2721ad20"
+    }
+   }
+  },
+  {
+   "id": "rel-20261113-145937",
+   "kind": "aab",
+   "state": "built",
+   "signed": true,
+   "sign_verified": false,
+   "package": "com.aifactory.test",
+   "version": "2.0.0-vc2",
+   "created": "2026-11-13T14:59:37",
+   "history": [
+    "built"
+   ],
+   "artifacts": {
+    "aab": {
+     "file": "app-release.aab",
+     "size": 4310,
+     "sha256": "8e6acae5b112e1575c40570517e13c83ef98721fa26652844551dc64c5ec3013"
+    },
+    "universal_apk": {
+     "file": "universal.apk",
+     "size": 12557,
+     "sha256": "5efbfe8451325b318f5114c032236b38628f4bec9e481f4bab2d126d874352b2"
+    }
+   }
+  },
+  {
+   "id": "rel-20261113-145928",
+   "kind": "apk",
+   "state": "submitted",
+   "signed": true,
+   "sign_verified": true,
+   "package": "com.aifactory.test",
+   "version": "2.0.0-vc2",
+   "created": "2026-11-13T14:59:28",
+   "history": [
+    "built",
+    "signed",
+    "validated",
+    "store_ready",
+    "submitted"
+   ],
+   "artifacts": {
+    "apk": {
+     "file": "app-release.apk",
+     "size": 16785,
+     "sha256": "d0b8fa3d76c432b4ac28ab00c8c7039c8b9bb67f27288fb94ec08acc2721ad20"
+    }
+   }
+  },
+  {
+   "id": "rel-20261113-145726",
+   "kind": "aab",
+   "state": "built",
+   "signed": true,
+   "sign_verified": false,
+   "package": "com.aifactory.test",
+   "version": "2.0.0-vc2",
+   "created": "2026-11-13T14:57:26",
+   "history": [
+    "built"
+   ],
+   "artifacts": {
+    "aab": {
+     "file": "app-release.aab",
+     "size": 4310,
+     "sha256": "8e6acae5b112e1575c40570517e13c83ef98721fa26652844551dc64c5ec3013"
+    },
+    "universal_apk": {
+     "file": "universal.apk",
+     "size": 12557,
+     "sha256": "5efbfe8451325b318f5114c032236b38628f4bec9e481f4bab2d126d874352b2"
+    }
+   }
+  },
+  {
+   "id": "rel-20261113-145716",
+   "kind": "apk",
+   "state": "submitted",
+   "signed": true,
+   "sign_verified": true,
+   "package": "com.aifactory.test",
+   "version": "2.0.0-vc2",
+   "created": "2026-11-13T14:57:16",
+   "history": [
+    "built",
+    "signed",
+    "validated",
+    "store_ready",
+    "submitted"
+   ],
+   "artifacts": {
+    "apk": {
+     "file": "app-release.apk",
+     "size": 16785,
+     "sha256": "d0b8fa3d76c432b4ac28ab00c8c7039c8b9bb67f27288fb94ec08acc2721ad20"
+    }
+   }
+  },
+  {
+   "id": "rel-20261113-144749",
+   "kind": "aab",
+   "state": "validated",
+   "signed": true,
+   "sign_verified": false,
+   "package": "com.aifactory.test",
+   "version": "2.0.0-vc2",
+   "created": "2026-11-13T14:47:49",
+   "history": [
+    "built",
+    "signed",
+    "validated"
+   ],
+   "artifacts": {
+    "aab": {
+     "file": "app-release.aab",
+     "size": 4310,
+     "sha256": "8e6acae5b112e1575c40570517e13c83ef98721fa26652844551dc64c5ec3013"
+    },
+    "universal_apk": {
+     "file": "universal.apk",
+     "size": 12557,
+     "sha256": "5efbfe8451325b318f5114c032236b38628f4bec9e481f4bab2d126d874352b2"
+    }
+   }
+  }
+ ]
+}

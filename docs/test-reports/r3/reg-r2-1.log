@@ -1,0 +1,36 @@
+════ R2-1/A — سیم‌کشی منبع واحد
+  ✅ R2-1-A:webapp_contract
+  ✅ R2-1-A:api_items
+  ✅ R2-1-A:dashboard_chart
+  ✅ R2-1-A:check_api
+  ✅ R2-1-A:dispatch_webapp
+════ R2-1/B — اجرای واقعی قراردادها (منفی، دقیق)
+  ✅ R2-1-B1 webtool بدون تعامل → قرمز contract-interactive
+  ✅ R2-1-B2 webtool بدون منطق JS → قرمز contract-tool-logic
+  ✅ R2-1-B3 webtool با منطق کامل → سبز
+  ✅ R2-1-B4 webapp دیگر به webpage سقوط نمی‌کند (صفحهٔ صرف قرمز)
+  ✅ R2-1-B5 webapp با منطق+storage → سبز
+  ✅ R2-1-B6 dashboard بدون داده → قرمز contract-dashboard-data
+  ✅ R2-1-B7 dashboard با جدول+نمودار+js → سبز
+  ✅ R2-1-B8 api بدون CRUD → قرمز api-crud-create
+  ✅ R2-1-B9 پاک‌سازی پروژه‌های منفی
+════ R2-1/C — چهار ساخت واقعی با مدل (محصول ماندگار)
+  ✅ R2-1-C:r2-api-notes محصول ماندگار موجود (بدون بازسازی)
+  ✅ R2-1-C:r2-api-notes testrun ترکیبی روی خروجی واقعی مدل: سبز
+  ✅ R2-1-C:r2-dash-sales محصول ماندگار موجود (بدون بازسازی)
+  ✅ R2-1-C:r2-dash-sales testrun ترکیبی روی خروجی واقعی مدل: سبز
+  ✅ R2-1-C:r2-webapp-calc محصول ماندگار موجود (بدون بازسازی)
+  ✅ R2-1-C:r2-webapp-calc testrun ترکیبی روی خروجی واقعی مدل: سبز
+  ✅ R2-1-C:r2-tool-passgen محصول ماندگار موجود (بدون بازسازی)
+  ✅ R2-1-C:r2-tool-passgen testrun ترکیبی روی خروجی واقعی مدل: سبز
+  ✅ R2-1-C5 هر ۴ محصول ماندگار روی دیسک
+════ R2-1/D — استقلال: اجرا بدون هیچ کد Factory
+  ✅ R2-1-D:r2-dash-sales بدون Factory → 200 (index+app.js)
+  ✅ R2-1-D:r2-webapp-calc بدون Factory → 200 (index+app.js)
+  ✅ R2-1-D:r2-tool-passgen بدون Factory → 200 (index+app.js)
+  ✅ R2-1-D:api محصول بدون Factory → health/CRUD
+  ✅ R2-1-D:api POST /api/items بدون Factory
+  ✅ R2-1-D:api GET /api/items بدون Factory
+──────────────────
+نتیجهٔ R2-1: 29 موفق، 0 ناموفق
+ALL GREEN

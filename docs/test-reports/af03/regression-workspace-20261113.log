@@ -1,0 +1,61 @@
+== 1) static assets served ==
+✅ GET /workspace.html -> 200
+✅ GET /workspace.css -> 200
+✅ GET /work.js -> 200
+✅ GET /common.js -> 200
+✅ GET /style.css -> 200
+✅ GET /app.js -> 200
+== P6: protected APIs need panel login ==
+== 2) version from single source ==
+✅ /api/health version == 0.4.0
+✅ no hardcoded v0.3.1 in dashboard
+✅ workspace.html uses .af-version
+✅ index.html uses .af-version
+✅ factory.html uses .af-version
+✅ common.js fills from /api/health
+== 3) 12 status states in work.js (real, no fake) ==
+✅ state present: idle
+✅ state present: sending
+✅ state present: thinking
+✅ state present: generating
+✅ state present: tool
+✅ state present: permission
+✅ state present: testing
+✅ state present: fixing
+✅ state present: ok
+✅ state present: failed
+✅ state present: cancelled
+✅ state present: unknown
+✅ stall warning is a warning, not failure
+✅ SSE loss -> unknown state
+✅ recovery poll after SSE loss
+✅ abort verified by server
+✅ turn reset clears prior failure
+✅ abort disabled by default in HTML
+✅ page wires state resolver
+== 4) /api/oc/state against real TechStore failed session ==
+✅ TechStore state outcome=failed + free-limit
+✅ TechStore NOT running
+== 5) /api/oc/state security ==
+✅ bad session id (no ses_ prefix) -> 400
+✅ traversal in session -> 400
+✅ no internal directory path leaked to browser
+== 6) message endpoint model passthrough (4-arg prompt) ==
+✅ server forwards model to bridge
+✅ bridge builds model override body
+✅ bridge imports OK
+== 7) tools panel endpoints (real) ==
+✅ /api/files?project=<tech> 200
+✅ /api/files without project -> 403 (security)
+✅ /api/logs 200
+✅ /api/oc/status 200
+✅ /api/oc/models 200
+== 8) work.js syntax valid ==
+✅ work.js parses
+✅ common.js parses
+== 9) untouched assets (workspace.css additive, style.css untouched) ==
+✅ shoplab still present (protected)
+✅ TechStore project dir still present (protected)
+
+RESULT: PASS=48 FAIL=0
+ALL GREEN

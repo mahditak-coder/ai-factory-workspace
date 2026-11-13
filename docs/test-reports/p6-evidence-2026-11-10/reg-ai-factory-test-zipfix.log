@@ -1,0 +1,23 @@
+== setup scratch projects (isolated) ==
+== ZIP download with Persian name ==
+✅ persian download status=200
+✅ persian download PK magic
+✅ RFC5987 filename* present
+✅ header fully ASCII-safe: attachment; filename="11235-20261110-113347.zip"; filename*=UTF-8''%D8%B2%DB%8C%D9%BE-%D8%A2%D8%B2%D9%85%D9%88%D9%86-11235-20261110-113347.zip
+✅ persian zip opens, content present
+✅ UTF-8 content intact inside zip
+== ZIP download with English name ==
+✅ english download status=200
+✅ english download PK magic
+✅ english name kept verbatim
+== security of the download endpoint ==
+✅ traversal (../../logs/server.log) -> 403
+✅ traversal (/etc/passwd) -> 403
+✅ project/filename mismatch -> 403
+== no secrets inside zips ==
+✅ no secrets inside exports
+== cleanup scratch projects ==
+✅ scratch cleaned
+
+RESULT: PASS=14 FAIL=0
+ALL GREEN

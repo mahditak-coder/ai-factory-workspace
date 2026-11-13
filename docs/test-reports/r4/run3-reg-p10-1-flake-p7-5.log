@@ -1,0 +1,40 @@
+════ P10-1/A — منبع واحد: تطابق config ↔ factory (بدون سرور)
+  ✅ P10-1-A:order
+  ✅ P10-1-A:unique
+  ✅ P10-1-A:engine
+  ✅ P10-1-A:contracts
+  ✅ P10-1-A:fullstack
+  ✅ P10-1-A:fs
+  ✅ P10-1-A:contract_bodies
+  ✅ P10-1-A:pwa_sw
+  ✅ P10-1-A9 در factory.py تعریف دستی جامانده
+  ✅ P10-1-A10 فقط یک تعریف SPECS در config.py
+════ P10-1/B — endpoint و داشبوردها
+  ✅ P10-1-B1 endpoint بدون احراز هویت → 401
+  ✅ P10-1-B2 endpoint با احراز هویت: ۱۰ نوع + ترتیب منجمد + فیلدها
+  ✅ P10-1-B3 factory.js از API می‌خواند
+  ✅ P10-1-B4 factory.js بدون هاردکد TYPES
+  ✅ P10-1-B5 work.js از API می‌خواند
+  ✅ P10-1-B6 work.js بدون هاردکد نوع
+  ✅ P10-1-B7 ساخت واقعی پروژهٔ webpage (API)
+  ✅ P10-1-B8 meta.type == webpage
+  ✅ P10-1-B9 پاک‌سازی پروژهٔ آزمایشی
+════ P10-1/C — قرارداد PWA روی محصول واقعی
+  ✅ P10-1-C1 قرارداد PWA پس از ریفکتور: سبز (p8-app-demo)
+════ P10-1/C — باتری رگرسیون کامل (واقعی، یکی‌یکی)
+  ✅ reg-p5 exit=0
+  ❌ reg-p6 exit=1 (ببین: /data/data/com.termux/files/usr/tmp/p10/reg-p6.log)
+  ✅ reg-p7-1 exit=0
+  ✅ reg-p7-2 exit=0
+  ❌ reg-p7-3 exit=1 (ببین: /data/data/com.termux/files/usr/tmp/p10/reg-p7-3.log)
+  ❌ reg-p7-4 exit=1 (ببین: /data/data/com.termux/files/usr/tmp/p10/reg-p7-4.log)
+  ❌ reg-p7-5 exit=1 (ببین: /data/data/com.termux/files/usr/tmp/p10/reg-p7-5.log)
+  ✅ reg-p8-0 exit=0
+  ✅ reg-p8-1 exit=0
+  ✅ reg-p8-3 exit=0
+  ❌ reg-p8-4 exit=1 (ببین: /data/data/com.termux/files/usr/tmp/p10/reg-p8-4.log)
+  ❌ P10-1-C2 هر ۱۱ سوئیت رگرسیون exit=0 (expected=0 got=5)
+  ناموفق: p6 p7-3 p7-4 p7-5 p8-4
+──────────────────
+نتیجهٔ P10-1: 20 موفق، 1 ناموفق (رگرسیون: 6 سبز، 5 قرمز)
+ناموفق: |P10-1-C2 هر ۱۱ سوئیت رگرسیون exit=0

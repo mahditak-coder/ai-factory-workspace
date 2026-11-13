@@ -1,0 +1,1 @@
+{"ok": true, "installed": false, "note": "requirements.txt وجود ندارد", "survey": {"ok": true, "python_imports_third_party": [], "requirements_declared": [], "missing_imports": [], "missing_requirements": [], "package_json": null, "node_deps": [], "node_modules_installed": false, "npm_available": true, "notes": [], "get_runnable": true}}

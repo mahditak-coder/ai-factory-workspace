@@ -1,0 +1,25 @@
+== 1) syntax check of the shipped JS ==
+✅ node --check work.js
+✅ node --check msgtime.js
+== 2) AFTime behaviour — the real browser file, executed in Node ==
+✅ AFTime: today/older/unknown/stampNow
+== 3) static loader + page wiring ==
+✅ GET /static/msgtime.js -> 200
+✅ workspace.html loads msgtime.js before work.js
+== 4) work.js honesty rules (source checks) ==
+✅ work.js: syncMsgTimeFromHistory
+✅ work.js: زمان نامشخص (ارسال ناموفق)
+✅ work.js: msgTime(m.created)
+✅ work.js: AFTime.stampNow()
+✅ no faked Date.now() user-message time in work.js
+== 5) panel-auth protected API checks ==
+✅ test session available
+== 6) E2E: user message persisted with REAL time ==
+✅ user message accepted (id=msg_1d41bcf1b001DP0Fxk8sb1kvjs)
+✅ user message has real persisted created-timestamp
+== 7) assistant turn completes with real times (real model, short prompt) ==
+✅ assistant reply persisted with finish + timestamps
+✅ assistant created<=completed (real stored times)
+
+RESULT: PASS=15 FAIL=0
+AF-01: ALL PASSED

@@ -1,0 +1,452 @@
+"""OpenCode bridge — real connection between AI Factory and OpenCode v2.2.6.
+
+Talks to the local OpenCode HTTP server (`opencode serve`, /api/* routes).
+
+Design:
+  * the serve process is spawned with fixed argv (shell=False), bound to
+    127.0.0.1, and protected with a Basic-auth password kept ONLY in this
+    backend (logs/opencode.token, mode 0600). The browser never sees it.
+  * config env vars OPENCODE_SESSION_ID / OPENCODE / OPENCODE_TERMINAL /
+    AI_AGENT are stripped from the child environment so the bridge talks to
+    its own instance, not to the terminal's interactive one.
+"""
+
+import base64
+import json
+import logging
+import os
+import secrets
+import subprocess
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+import core.config as config
+
+log = logging.getLogger("ai-factory.opencode")
+
+_lock = threading.Lock()
+_serve_log_fp = None
+
+
+class OcError(Exception):
+    """Raised for any OpenCode-side or network error (message is UI-safe)."""
+
+    def __init__(self, status: int, message: str, tag: str = ""):
+        super().__init__(message)
+        self.status = status
+        self.message = message
+        self.tag = tag
+
+
+# ------------------------------------------------------------- auth token ---
+
+def load_token() -> str:
+    """Read (or create) the backend-only server password."""
+    path = config.OC_TOKEN_FILE
+    try:
+        token = path.read_text(encoding="utf-8").strip()
+        if token:
+            return token
+    except OSError:
+        pass
+    token = secrets.token_urlsafe(24)
+    path.write_text(token, encoding="utf-8")
+    os.chmod(path, 0o600)
+    os.chmod(config.LOGS_DIR, 0o700)
+    return token
+
+
+def _auth_header(token: str) -> str:
+    raw = ("opencode:" + token).encode(encoding="utf-8")
+    return "Basic " + base64.b64encode(raw).decode(encoding="ascii")
+
+
+# ------------------------------------------------------------ process mgmt ---
+
+def _write_pid(pid: int) -> None:
+    config.OC_PID_FILE.write_text(str(pid), encoding="ascii")
+
+
+def _cmdline(pid: int):
+    from pathlib import Path
+
+    path = Path(f"/proc/{pid}/cmdline")
+    try:
+        return path.read_bytes()
+    except OSError:
+        return None
+
+
+def is_running() -> bool:
+    """Check whether our bridge instance answers on its port."""
+    try:
+        _request("GET", "/api/info", timeout=2.0)
+        return True
+    except OcError:
+        return False
+
+
+def stop() -> bool:
+    """Kill the serve process spawned by this bridge (verified cmdline)."""
+    try:
+        pid = int(config.OC_PID_FILE.read_text(encoding="ascii"))
+    except (OSError, ValueError):
+        return False
+    cmd = _cmdline(pid)
+    if not cmd or b"opencode" not in cmd or b"serve" not in cmd:
+        config.OC_PID_FILE.unlink(missing_ok=True)
+        return False
+    try:
+        os.kill(pid, 15)
+        for _ in range(10):
+            if _cmdline(pid) is None:
+                break
+            time.sleep(0.5)
+        if _cmdline(pid) is not None:
+            os.kill(pid, 9)
+        log.info("opencode serve stopped (pid=%s)", pid)
+    except OSError as exc:
+        log.error("failed to stop opencode serve: %s", exc)
+        return False
+    finally:
+        config.OC_PID_FILE.unlink(missing_ok=True)
+    return True
+
+
+def ensure_running() -> bool:
+    """Spawn `opencode serve` if it is not answering; return True when up."""
+    with _lock:
+        if is_running():
+            return True
+        token = load_token()
+        log_path = config.OC_SERVE_LOG
+        # keep a module-level handle so it is never GC-closed in the parent
+        global _serve_log_fp
+        _serve_log_fp = open(log_path, "ab")
+        try:
+            env = {k: v for k, v in os.environ.items()
+                   if k not in ("OPENCODE_SESSION_ID", "OPENCODE", "OPENCODE_TERMINAL", "AI_AGENT")}
+            env["OPENCODE_SERVER_PASSWORD"] = token
+            proc = subprocess.Popen(
+                ["/data/data/com.termux/files/usr/bin/opencode", "serve",
+                 "--hostname", config.OC_HOST, "--port", str(config.OC_PORT),
+                 "--log-level", "error"],
+                cwd=str(config.PROJECT_ROOT),
+                env=env,
+                stdout=_serve_log_fp,
+                stderr=_serve_log_fp,
+                stdin=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+            _write_pid(proc.pid)
+            log.info("opencode serve spawned (pid=%s port=%s)", proc.pid, config.OC_PORT)
+        except OSError as exc:
+            raise OcError(500, f"راه‌اندازی سرور OpenCode ناموفق بود: {exc}")
+        # wait for health
+        deadline = time.time() + 60
+        while time.time() < deadline:
+            if proc.poll() is not None:
+                if self_port_busy():
+                    raise OcError(409, "پورت 4556 توسط یک سرور OpenCode دیگر اشغال است. آن را متوقف کنید یا پیکربندی OC_PORT را تغییر دهید.")
+                raise OcError(500, "سرور OpenCode بلافاصله متوقف شد — لاگ: logs/opencode-serve.log")
+            try:
+                _request("GET", "/api/info", timeout=2.0, token=token)
+                return True
+            except OcError:
+                time.sleep(1.0)
+        raise OcError(503, "سرور OpenCode در ۶۰ ثانیه آماده نشد")
+
+
+def self_port_busy() -> bool:
+    import socket as _s
+    sock = _s.socket()
+    try:
+        return sock.connect_ex((config.OC_HOST, config.OC_PORT)) == 0
+    finally:
+        sock.close()
+
+
+# ----------------------------------------------------------------- server ---
+
+
+def _request(method: str, path: str, params: dict | None = None,
+             body: dict | None = None, timeout: float = 30.0,
+             token: str | None = None, raw: bool = False):
+    token = token or load_token()
+    url = config.OC_BASE_URL + path
+    if params:
+        url += "?" + urllib.parse.urlencode(params)
+    data = json.dumps(body, ensure_ascii=False).encode("utf-8") if body is not None else None
+    req = urllib.request.Request(url, data=data, method=method)
+    req.add_header("Authorization", _auth_header(token))
+    if data is not None:
+        req.add_header("Content-Type", "application/json; charset=utf-8")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            payload = resp.read()
+            if not payload.strip():
+                return None  # e.g. 204 No Content
+            if raw:
+                return resp.status, json.loads(payload.decode("utf-8"))
+            return json.loads(payload.decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        try:
+            err = json.loads(exc.read().decode("utf-8"))
+            tag = err.get("_tag", "")
+            message = err.get("message") or ""
+        except Exception:
+            tag, message = "", ""
+        raise OcError(exc.code, message or f"HTTP {exc.code}", tag)
+    except (urllib.error.URLError, OSError, TimeoutError) as exc:
+        raise OcError(502, f"اتصال به سرور OpenCode برقرار نشد: {exc.reason if hasattr(exc, 'reason') else exc}")
+
+
+def info() -> dict:
+    ensure_running()
+    return _request("GET", "/api/info")
+
+
+def models() -> list[dict]:
+    ensure_running()
+    data = _request("GET", "/api/model")["data"]
+    out = []
+    for m in data:
+        out.append({
+            "providerID": m.get("providerID"),
+            "modelID": m.get("modelID"),
+            "name": m.get("name"),
+            "context": (m.get("limit") or {}).get("context"),
+            "output": (m.get("limit") or {}).get("output"),
+            "active": m.get("status") == "active",
+            "enabled": m.get("enabled") is True,
+        })
+    allowed = [m for m in out if m["enabled"] and m["active"]]
+    allowed.sort(key=lambda m: m["name"] or "")
+    return allowed
+
+
+def _project_dir(project: str) -> str:
+    """Strict validation: only directories inside projects/ are allowed."""
+    from core.paths import project_dir
+    return str(project_dir(project).resolve())
+
+
+def sessions(project: str) -> list[dict]:
+    ensure_running()
+    directory = _project_dir(project)
+    data = _request("GET", "/api/session", params={"limit": "200"})["data"]
+    out = []
+    for s in data:
+        loc = (s.get("location") or {}).get("directory")
+        if loc == directory:
+            out.append({
+                "id": s.get("id"),
+                "title": s.get("title") or "(بدون عنوان)",
+                "created": s.get("time", {}).get("created"),
+                "updated": s.get("time", {}).get("updated"),
+                "model": (s.get("model") or {}).get("id"),
+                "agent": s.get("agent"),
+            })
+    out.sort(key=lambda s: s.get("updated") or 0, reverse=True)
+    return out
+
+
+def create_session(project: str, title: str | None = None) -> dict:
+    ensure_running()
+    directory = _project_dir(project)
+    body = {"location": {"directory": directory}}
+    if title:
+        body["title"] = title[:120]
+    resp = _request("POST", "/api/session", body=body, timeout=30)
+    s = resp["data"]
+    log.info("opencode session created: %s for %s", s.get("id"), project)
+    return {"id": s.get("id"), "title": s.get("title") or "(بدون عنوان)",
+            "directory": (s.get("location") or {}).get("directory")}
+
+
+def _session_location(session_id: str) -> str | None:
+    info = _request("GET", f"/api/session/{urllib.parse.quote(session_id)}", timeout=15)
+    return ((info.get("data") or {}).get("location") or {}).get("directory")
+
+
+def set_session_model(session_id: str, provider_id: str, model_id: str) -> None:
+    _request("POST", f"/api/session/{urllib.parse.quote(session_id)}/model",
+             body={"model": {"providerID": provider_id, "modelID": model_id}}, timeout=15)
+
+
+def prompt(project: str, session_id: str, text: str, model: str | None = None) -> dict:
+    """Send a message to a session. Returns the queued user message.
+
+    `model` is an optional "providerID/modelID" override (verified: OpenCode
+    accepts {"model": {"providerID": ..., "modelID": ...}} in the prompt body
+    and answers with that exact model).
+    """
+    ensure_running()
+    directory = _project_dir(project)
+    sess_loc = _session_location(session_id)
+    if sess_loc != directory:
+        raise OcError(403, "نشست انتخاب‌شده به این پروژه تعلق ندارد")
+    if not (text or "").strip():
+        raise OcError(400, "پیام خالی است")
+    if len(text) > 20000:
+        raise OcError(400, "پیام بیش از حد بلند است (حداکثر 20000 کاراکتر)")
+    body: dict = {"text": text}
+    if model and "/" in model:
+        prov, _, mid = model.partition("/")
+        if prov and mid:
+            body["model"] = {"providerID": prov, "modelID": mid}
+    resp = _request("POST", f"/api/session/{urllib.parse.quote(session_id)}/prompt",
+                    body=body, timeout=30)
+    msg = resp["data"]
+    return {"message_id": msg.get("id"), "session_id": session_id}
+
+
+def _map_message(m: dict) -> dict:
+    t = m.get("type")
+    if t == "user":
+        return {"type": "user", "id": m.get("id"), "text": m.get("text", ""),
+                "created": (m.get("time") or {}).get("created")}
+    if t == "assistant":
+        return {"type": "assistant", "id": m.get("id"),
+                "model": (m.get("model") or {}).get("id"),
+                "finish": m.get("finish"),
+                "tokens": m.get("tokens"),
+                "parts": [{"type": p.get("type"), "text": p.get("text", "")
+                           } for p in (m.get("content") or [])],
+                "completed": (m.get("time") or {}).get("completed"),
+                "created": (m.get("time") or {}).get("created")}
+    if t == "idle":
+        return {"type": "idle", "outcome": m.get("outcome"), "id": m.get("id"),
+                "created": (m.get("time") or {}).get("created"),}
+    return None
+
+
+def history(session_id: str) -> dict:
+    ensure_running()
+    sess_loc = _session_location(session_id)
+    if not sess_loc:
+        raise OcError(404, "نشست یافت نشد")
+    resp = _request("GET", f"/api/session/{urllib.parse.quote(session_id)}/message", timeout=30)
+    items = []
+    for m in resp.get("data", []):
+        mapped = _map_message(m)
+        if mapped:
+            items.append(mapped)
+    return {"session": session_id, "directory": sess_loc, "messages": items}
+
+
+def state(session_id: str) -> dict:
+    """Single source of truth for a session's REAL live state (additive).
+
+    Returns outcome of the last finished turn, busy/idle wire times, and the
+    most recent model error — so the UI never has to guess.
+    """
+    ensure_running()
+    sess_loc = _session_location(session_id)
+    if not sess_loc:
+        raise OcError(404, "نشست یافت نشد")
+    sid = urllib.parse.quote(session_id)
+    resp = _request("GET", f"/api/session/{sid}", timeout=20)
+    s = resp.get("data", {})
+    t = s.get("time", {}) or {}
+    busy_ts = t.get("busy") or 0
+    idle_ts = t.get("idle") or 0
+    running = busy_ts > 0 and busy_ts >= idle_ts
+    last_error = None
+    try:
+        msgs = _request("GET", f"/api/session/{sid}/message", timeout=20).get("data", [])
+        for m in msgs:                     # newest-first in practice
+            err = m.get("error")
+            if err and isinstance(err, dict):
+                last_error = {
+                    "type": err.get("type"),
+                    "message": err.get("message"),
+                    "retry_after_ms": err.get("retryAfterMs"),
+                }
+                break
+    except OcError:
+        pass
+    return {
+        "session": session_id,
+        "outcome": s.get("outcome"),          # succeeded/failed/interrupted/None
+        "running": running,                   # busy at-or-after idle?
+        "busy": busy_ts, "idle": idle_ts,
+        "updated": t.get("updated"),
+        "created": t.get("created"),
+        "model": s.get("model"),
+        "directory": sess_loc,
+        "last_error": last_error,
+    }
+
+
+def interrupt(session_id: str) -> bool:
+    ensure_running()
+    resp = _request("POST", f"/api/session/{urllib.parse.quote(session_id)}/interrupt", timeout=15)
+    return bool(resp.get("interrupted"))
+
+
+def delete_session(session_id: str) -> None:
+    sess_loc = _session_location(session_id)
+    if not (sess_loc and "/projects/" in sess_loc):
+        raise OcError(403, "حذف نشست مجاز نیست")
+    _request("DELETE", f"/api/session/{urllib.parse.quote(session_id)}", timeout=15)
+
+
+def permissions(session_id: str) -> list[dict]:
+    ensure_running()
+    resp = _request("GET", f"/api/session/{urllib.parse.quote(session_id)}/permission", timeout=15)
+    out = []
+    for p in resp.get("data", []):
+        out.append({
+            "id": p.get("id"),
+            "action": p.get("action"),
+            "resource": p.get("resource"),
+            "resources": p.get("resources"),
+            "agent": p.get("agent"),
+            "metadata": p.get("metadata"),
+        })
+    return out
+
+
+def permission_reply(session_id: str, request_id: str, decision: str) -> None:
+    ensure_running()
+    if decision not in ("once", "always", "reject"):
+        raise OcError(400, "تصمیم نامعتبر است (once/always/reject)")
+    _request("POST",
+             f"/api/session/{urllib.parse.quote(session_id)}/permission/{urllib.parse.quote(request_id)}/reply",
+             body={"decision": decision}, timeout=15)
+
+
+def permission_event_data(evt: dict) -> dict | None:
+    """Return a flat permission-request payload if the event carries one."""
+    if "permission" not in str(evt.get("type", "")):
+        return None
+    d = evt.get("data") or {}
+    req = d.get("request") or d
+    rid = req.get("id") or req.get("requestID")
+    if not rid:
+        return None
+    return {
+        "id": rid,
+        "sessionID": req.get("sessionID") or d.get("sessionID"),
+        "action": req.get("action"),
+        "resource": req.get("resource"),
+    }
+
+
+def status() -> dict:
+    running = is_running()
+    version = None
+    pid = None
+    if running:
+        try:
+            info = _request("GET", "/api/info", timeout=3)
+            version = info.get("version")
+            pid = info.get("pid")
+        except OcError:
+            pass
+    return {"running": running, "version": version, "pid": pid,
+            "base_url": config.OC_BASE_URL}

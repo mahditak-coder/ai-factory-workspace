@@ -1,0 +1,5 @@
+── bash scripts/ai-factory-test
+ai-factory-test GREEN
+── bash scripts/ai-factory-test-zipfix
+ai-factory-test-zipfix GREEN
+── bash scripts/ai-factory-test-oc

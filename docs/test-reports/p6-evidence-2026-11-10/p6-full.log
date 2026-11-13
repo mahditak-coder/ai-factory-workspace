@@ -1,0 +1,49 @@
+════ پیش از شروع: پاک‌سازی فایل اعتبار تست (اگر قبلاً با رمز مشابه ساخته شده بود حفظ می‌شود)
+════ Part A — P6-2: احراز هویت پنل (HTTP واقعی)
+  ✅ A1 health بدون ورود → 200
+  ✅ A2 status بدون ورود → 200
+  ✅ A3 model بدون ورود → 200
+  ✅ A4 panel/state بدون ورود → 200
+  ✅ A5 /api/projects بدون ورود → 401
+  ✅ A6 POST protected بدون ورود → 401
+  ✅ A7-A9 قبلاً تنظیم شده (بدون re-init)
+  ✅ A10 re-init → 409
+  ✅ A11 رمز نادرست → 401
+  ✅ A12 قفل تلاش (6 نادرست) → 429
+  ✅ A13 ورود معتبر → ok:true
+  ✅ A14 کوکی session در jar
+  ✅ A15 کوکی HttpOnly
+  ✅ A16 کوکی csrf صادر شد
+  ✅ A17 /api/projects با login → 200
+  ✅ A18 mutation بدون CSRF → 403
+  ✅ A19 csrf نادرست → 403
+  ✅ A20 mutation با CSRF صاحب session → عبور از 401/403
+  ✅ A21 توکن جعلی → 401
+  ✅ A22 logout → ok
+  ✅ A23 session پس از logout → 401
+  ✅ A24 نشست تازه برای Part B
+════ Part B — P6-1: ۴ محصول واقعی مسیر Factory + قرارداد تست
+  — تولید واقعی ۴ پروژه (مدل واقعی؛ هر کدام تا ۶ دقیقه)…
+  ✅ B1 shop تولید شد
+  ✅ B2 webpage تولید شد
+  ✅ B3 api تولید شد
+  ✅ B4 ai-tool تولید شد
+  — آزمون قرارداد عملکردی (testrun ترکیبی)…
+  ✅ B5 shop testrun سبز
+  ✅ B6 webpage testrun سبز
+  ❌ B7 api testrun سبز (expected=ran green got=ran red)
+  ✅ B8 ai-tool testrun سبز
+     (جزئیات: shop=ran green  | page=ran green  | api=ran red  | ai=ran green )
+  — خطای عمدی: مرجع فایل گم‌شده در صفحهٔ shop
+  ✅ B9 خطای عمدی نوشته شد
+  ✅ B10 testrun خطا را واقعاً دید
+  ✅ B11 نوع خطا: asset-missing
+  — حلقهٔ اصلاح کنترل‌شده (حداکثر ۱ دور + test})
+     fix: cycles: 2 | functional fixed: True | before ok: False | after ok: True
+  ✅ B12 پس از حلقهٔ اصلاح → testrun سبز
+════ Part C — رگرسیون کامل (P1–P5 + ZIP + مسیرها + اطمینان)
+  — bash scripts/ai-factory-test
+  ✅ R: ai-factory-test GREEN
+  — bash scripts/ai-factory-test-zipfix
+  ✅ R: ai-factory-test-zipfix GREEN
+  — bash scripts/ai-factory-test-oc

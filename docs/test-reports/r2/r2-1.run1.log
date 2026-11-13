@@ -1,0 +1,22 @@
+════ R2-1/A — سیم‌کشی منبع واحد
+  ✅ R2-1-A:webapp_contract
+  ✅ R2-1-A:api_items
+  ✅ R2-1-A:dashboard_chart
+  ✅ R2-1-A:check_api
+  ✅ R2-1-A:dispatch_webapp
+════ R2-1/B — اجرای واقعی قراردادها (منفی، دقیق)
+  ✅ R2-1-B1 webtool بدون تعامل → قرمز contract-interactive
+  ✅ R2-1-B2 webtool بدون منطق JS → قرمز contract-tool-logic
+  ✅ R2-1-B3 webtool با منطق کامل → سبز
+  ✅ R2-1-B4 webapp دیگر به webpage سقوط نمی‌کند (صفحهٔ صرف قرمز)
+  ✅ R2-1-B5 webapp با منطق+storage → سبز
+  ✅ R2-1-B6 dashboard بدون داده → قرمز contract-dashboard-data
+  ✅ R2-1-B7 dashboard با جدول+نمودار+js → سبز
+  ✅ R2-1-B8 api بدون CRUD → قرمز api-crud-create
+  ✅ R2-1-B9 پاک‌سازی پروژه‌های منفی
+════ R2-1/C — چهار ساخت واقعی با مدل (محصول ماندگار)
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+    import json,sys;print(json.load(sys.stdin)['task']['id'])
+                          ~~~~~~~~~~~~~~~~~~~~^^^^^^^^
+KeyError: 'task'

@@ -1,0 +1,50 @@
+== 0) syntax of new modules ==
+✅ py_compile core/engines/android.py
+✅ py_compile core/engines/ziputil.py
+✅ py_compile core/engines/registry.py
+✅ py_compile core/release_center.py
+== 1) engine contract & registry (python, real) ==
+✅ engine contract/registry
+== 2) detect/validate fixture + gradle refusal + traversal ==
+✅ detect/validate/preflight + gradle refusal
+== 3) API endpoints (real HTTP with panel auth) ==
+✅ GET /api/engines lists android
+✅ GET /api/factory/types includes android
+✅ inspect returns package
+✅ traversal refused on inspect
+✅ key info (no secrets in response)
+== 4) lock/serial + invalid build requests ==
+✅ build with unknown project -> 404
+== 5) REAL BUILD #1: signed APK via engine (from API) ==
+✅ build accepted
+✅ build #1 finished
+✅ engine APK: sign verified + version + sha256
+✅ apk sha256 recorded (64hex)
+✅ independent apksigner verify (rc=0)
+== 6) REAL BUILD #2: AAB via engine + bundletool ==
+✅ aab build accepted
+✅ aab build finished
+✅ engine AAB structure + universal signed
+== 7) releases + release state machine + no fake approval ==
+✅ release registered (kind apk)
+✅ fake approval refused
+✅ transition to signed allowed
+✅ transition to validated allowed
+✅ transition to store_ready allowed
+✅ submitted WITHOUT confirm refused
+✅ submitted WITH confirm allowed
+✅ store requirements served
+== 8) download endpoint + traversal guard ==
+✅ download apk 200
+✅ download sha256 == recorded
+✅ download traversal refused
+== 9) secrets never in API/logs ==
+✅ no keystore password in logs/
+✅ engine source never writes secret to logs
+== 10) regression: existing engines untouched ==
+✅ factory types still all present
+✅ health ok
+✅ checker still works on web project
+
+RESULT: PASS=36 FAIL=0
+AF-03: ALL PASSED

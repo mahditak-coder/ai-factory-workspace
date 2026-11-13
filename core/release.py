@@ -1,0 +1,390 @@
+"""R3 — release packager: clean, standalone, runnable release ZIPs.
+
+The plain exporter (core/exporter.py) ships the project as-is (minus junk/
+secrets). A RELEASE package is stricter and self-contained:
+
+  * factory-internal files are removed (meta.json, tests/, test_*.py)
+  * runtime data is removed (*.db / *.sqlite* — recreated at boot by products
+    that call init_db(); keeps user hashes out of distribution)
+  * technology + dependencies are DETECTED from the real sources (AST import
+    scan minus stdlib/local modules, requirements.txt, package.json)
+  * release.json records product version, project type, dependencies, env
+    config and the exact file manifest
+  * a type-tailored README.md is generated (original product README is merged
+    underneath, never lost)
+  * run.sh (POSIX) and run.bat (Windows) launchers match the technology
+  * the ZIP is verified structurally (verify_release) before being reported
+
+Hosting model per kind:
+  static-web      → drop the folder on ANY static host (index.html entry)
+  python-server   → `python3 server.py`, port from env (PORT / AI_FACTORY_PORT)
+  node-server     → `node <entry>` (detector supported; untested — no node
+                    product exists in this environment yet)
+"""
+
+import ast
+import json
+import os
+import re
+import shutil
+import sys
+import tempfile
+import time
+import zipfile
+from pathlib import Path
+
+import core.config as config
+from core import paths
+
+log = __import__("logging").getLogger("ai-factory.release")
+
+RELEASE_VERSION = "1.0.0"
+
+STATIC_TYPES = {"webpage", "webtool", "webapp", "dashboard", "shop", "pwa"}
+PY_TYPES = {"api", "ai-tool", "fullstack", "fullstack-python"}
+
+# Factory-internal / dev-time files that must never ship in a release
+RELEASE_NAME_EXCLUDES = {"meta.json"}              # factory registry, not app source
+RELEASE_DIR_EXCLUDES = {"tests"}                   # unittest suites are dev-time
+RELEASE_TEST_FILE_RE = re.compile(r"(^|/)test_[^/]*\.py$")
+RELEASE_FORBIDDEN_RE = re.compile(
+    r"(^|/)(meta\.json|\.env|opencode\.json|server\.out|\.factory)$"
+    r"|__pycache__/|\.pyc$|\.db($|-wal$|-shm$)|\.sqlite3?$"
+    r"|\.token$|\.pem$|\.key$|(^|/)tests/")
+
+
+# ── technology / dependency detection ────────────────────────────────────────
+
+def _py_env_names(d: Path) -> list:
+    """Env-var configuration names actually read by the product's sources."""
+    names = set()
+    pat = re.compile(
+        r"""os\.environ\.get\(\s*["']([A-Z][A-Z0-9_]+)["']"""
+        r"""|os\.environ\[\s*["']([A-Z][A-Z0-9_]+)["']\s*\]"""
+        r"""|os\.getenv\(\s*["']([A-Z][A-Z0-9_]+)["']""")
+    for f in d.rglob("*.py"):
+        try:
+            for m in pat.finditer(f.read_text(encoding="utf-8", errors="replace")):
+                names.add(next(g for g in m.groups() if g))
+        except OSError:
+            continue
+    return sorted(names)
+
+
+def _py_deps(d: Path) -> list:
+    """Third-party top-level imports (AST) minus stdlib and local modules."""
+    stdlib = getattr(sys, "stdlib_module_names", frozenset())
+    local = {p.stem for p in d.rglob("*.py")} | {"server", "main", "app"}
+    third = set()
+    for f in d.rglob("*.py"):
+        try:
+            tree = ast.parse(f.read_text(encoding="utf-8", errors="replace"))
+        except (OSError, SyntaxError, ValueError):
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for a in node.names:
+                    top = a.name.split(".")[0]
+                    if top not in stdlib and top not in local:
+                        third.add(top)
+            elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                top = node.module.split(".")[0]
+                if top not in stdlib and top not in local:
+                    third.add(top)
+    return sorted(third)
+
+
+def _requirements_deps(d: Path) -> list:
+    req = d / "requirements.txt"
+    if not req.is_file():
+        return []
+    deps = []
+    for line in req.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = line.strip()
+        if not line or line.startswith(("#", "//")):
+            continue
+        name = re.split(r"[<>=!~\[;\s]", line, 1)[0].strip()
+        if name and name.isidentifier():
+            deps.append(name)
+    return sorted(set(deps))
+
+
+def _node_deps(d: Path) -> list:
+    pkg = d / "package.json"
+    if not pkg.is_file():
+        return []
+    try:
+        return sorted((json.loads(pkg.read_text(encoding="utf-8"))
+                       .get("dependencies") or {}).keys())
+    except (OSError, ValueError):
+        return []
+
+
+def _entry_for(d: Path, type_id: str) -> str | None:
+    if type_id in STATIC_TYPES:
+        return "index.html" if (d / "index.html").is_file() else None
+    for cand in ("server.py", "main.py", "app.py"):
+        if (d / cand).is_file():
+            return cand
+    return None
+
+
+def detect_technology(d: Path, type_id: str) -> dict:
+    """Detect kind, runtime, entry, dependencies and env config from real files."""
+    entry = _entry_for(d, type_id)
+    if (d / "package.json").is_file() and not (d / "server.py").is_file():
+        return {"kind": "node-server", "hosting": "standalone",
+                "runtime": "Node.js 18+", "entry": entry or "index.js",
+                "deps": _node_deps(d), "env": _py_env_names(d) or ["PORT"]}
+    if type_id in PY_TYPES:
+        deps = sorted(set(_py_deps(d)) | set(_requirements_deps(d)))
+        return {"kind": "python-server", "hosting": "standalone",
+                "runtime": "Python 3.8+", "entry": entry, "deps": deps,
+                "env": _py_env_names(d) or ["PORT"]}
+    tech = {"kind": "static-web", "hosting": "static", "runtime": None,
+            "entry": entry, "deps": [], "env": []}
+    if type_id == "pwa":
+        tech["pwa"] = {"manifest": (d / "manifest.json").is_file(),
+                       "service_worker": (d / "sw.js").is_file()}
+    return tech
+
+
+# ── release file generation ──────────────────────────────────────────────────
+
+def _run_sh(tech: dict) -> str:
+    if tech["kind"] == "static-web":
+        return ("#!/bin/sh\n"
+                "# اجرای محلی محصول استاتیک (به AI Factory وابسته نیست)\n"
+                "cd \"$(dirname \"$0\")\"\n"
+                "PORT=\"${PORT:-8080}\"\n"
+                "echo \"serving on http://127.0.0.1:$PORT\"\n"
+                "exec python3 -m http.server \"$PORT\" --bind 127.0.0.1\n")
+    return ("#!/bin/sh\n"
+            "# اجرای سرور مستقل محصول (به AI Factory وابسته نیست)\n"
+            "cd \"$(dirname \"$0\")\"\n"
+            "PORT=\"${PORT:-8080}\"\n"
+            "export PORT\n"
+            "export AI_FACTORY_PORT=\"${AI_FACTORY_PORT:-$PORT}\"\n"
+            "exec python3 \"$0.run-entry\"\n").replace("$0.run-entry",
+                                                      tech.get("entry") or "server.py")
+
+
+def _run_bat(tech: dict) -> str:
+    if tech["kind"] == "static-web":
+        return ("@echo off\r\n"
+                "rem Local run for a static product (no AI Factory needed)\r\n"
+                "cd /d \"%~dp0\"\r\n"
+                "if \"%PORT%\"==\"\" set PORT=8080\r\n"
+                "py -m http.server %PORT% --bind 127.0.0.1 || python -m http.server %PORT% --bind 127.0.0.1\r\n")
+    entry = tech.get("entry") or "server.py"
+    return ("@echo off\r\n"
+            "rem Standalone server run (no AI Factory needed)\r\n"
+            "cd /d \"%~dp0\"\r\n"
+            "if \"%PORT%\"==\"\" set PORT=8080\r\n"
+            "set AI_FACTORY_PORT=%PORT%\r\n"
+            "py " + entry + " || python " + entry + "\r\n")
+
+
+def _readme_text(project, type_id, tech, rmeta, original_readme, panel_label) -> str:
+    deps = tech["deps"]
+    deps_line = "فقط کتابخانهٔ استاندارد (بدون وابستگی خارجی)" if not deps \
+        else "، ".join(deps) + "  (نصب: pip install " + " ".join(deps) + ")"
+    if tech["kind"] == "static-web":
+        quick = ("این محصول وب استاتیک است؛ برای میزبانی کافی است کل پوشه روی هر\n"
+                 "هاست استاتیک قرار بگیرد (nginx، GitHub Pages، هر CDN…).\n\n"
+                 "اجرای محلی:\n\n    sh run.sh          # سپس http://127.0.0.1:8080\n\n"
+                 "یا فایل index.html را مستقیم در مرورگر باز کنید.")
+        deploy = ("استقرار: پوشه را عیناً روی هاست استاتیک آپلود کنید؛ نقطهٔ ورود "
+                  "index.html است و همهٔ ارجاع‌ها نسبی‌اند.")
+    elif tech["kind"] == "node-server":
+        quick = ("    npm install" + ("\n    node " + tech["entry"] if tech.get("entry") else "") +
+                 "\n\nسپس http://127.0.0.1:8080 (یا ش run.sh را اجرا کنید)")
+        deploy = "استقرار: Node.js 18+ روی سرور؛ اجرای node " + str(tech.get("entry")) + " با PORT دلخواه."
+    else:
+        quick = ("    python3 server.py        # یا:  sh run.sh\n"
+                 "پورت از env خوانده می‌شود؛ نمونه:\n\n"
+                 "    PORT=8080 python3 server.py\n\n"
+                 "سپس http://127.0.0.1:8080 را در مرورگر باز کنید.")
+        deploy = ("استقرار: فقط Python 3.8+ لازم است (بدون وابستگی خارجی اگر بخش "
+                  "وابستگی‌ها خالی باشد). روی سرور با systemd/ supervisord یا "
+                  "termux-boot سرویس کنید؛ پورت را با env انتخاب کنید.")
+    lines = [
+        "# " + project,
+        "",
+        (rmeta["description"] or "بدون توضیح"),
+        "",
+        "| مشخصه | مقدار |",
+        "|---|---|",
+        "| نوع پروژه | %s (`%s`) |" % (panel_label, type_id),
+        "| نسخهٔ انتشار | %s (build %s) |" % (rmeta["version"], rmeta["build"]),
+        "| فناوری | %s — entry: `%s` |" % (tech["kind"], tech.get("entry") or "—"),
+        "| وابستگی‌ها | %s |" % deps_line,
+        "",
+        "## اجرای سریع",
+        "",
+        quick,
+        "",
+        "## استقرار",
+        "",
+        deploy,
+        "",
+        "## پیکربندی (متغیرهای محیطی)",
+        "",
+    ]
+    env = tech.get("env") or []
+    if env:
+        for e in env:
+            lines.append("- `%s`" % e)
+    else:
+        lines.append("این محصول متغیر محیطی خاصی نمی‌خواند.")
+    lines += [
+        "",
+        "مشخصات کامل انتشار: `release.json` — فهرست فایل‌ها، نسخه، نوع، وابستگی‌ها.",
+        "",
+    ]
+    if original_readme:
+        lines += ["---", "", "# مستندات محصول (تولیدشده توسط سازنده)", "",
+                  original_readme.rstrip(), ""]
+    lines += ["---", "", "بستهٔ انتشار مستقل — ساخته‌شده با خط لولهٔ R3 کارخانهٔ AI Factory؛ "
+              "این بسته به کارخانه وابسته نیست.", ""]
+    return "\n".join(lines)
+
+
+# ── packaging ────────────────────────────────────────────────────────────────
+
+def _release_allowed(f: Path, project_dir: Path, rel: str) -> bool:
+    from core import exporter
+    if not exporter._allowed(f, project_dir):
+        return False
+    if f.name in RELEASE_NAME_EXCLUDES:
+        return False
+    if RELEASE_DIR_EXCLUDES.intersection(Path(rel).parts):
+        return False
+    if RELEASE_TEST_FILE_RE.search(rel):
+        return False
+    return True
+
+
+def build_release(project: str) -> dict:
+    d = paths.project_dir(project)
+    meta = json.loads((d / "meta.json").read_text(encoding="utf-8"))
+    type_id = meta.get("type", "webpage")
+    panel_label = config.PROJECT_TYPE_SPECS.get(type_id, {}).get(
+        "panel_label") or type_id
+    tech = detect_technology(d, type_id)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    stage = Path(tempfile.mkdtemp(prefix="r3rel-"))
+    try:
+        files = []
+        for f in sorted(d.rglob("*")):
+            if not f.is_file():
+                continue
+            rel = f.relative_to(d).as_posix()
+            if not _release_allowed(f, d, rel):
+                continue
+            dest = stage / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(f, dest)
+            files.append(rel)
+        orig_readme = None
+        rp = stage / "README.md"
+        if rp.is_file():
+            orig_readme = rp.read_text(encoding="utf-8", errors="replace")
+            rp.unlink()
+        rmeta = {
+            "name": project, "type": type_id, "version": RELEASE_VERSION,
+            "build": stamp, "description": meta.get("description", ""),
+            "source_modified": meta.get("modified", ""),
+            "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "generator": "AI-Factory R3 release pipeline",
+            "technology": tech,
+            "run": {"command": ("sh run.sh" if tech["kind"] == "static-web"
+                                else ("python3 %s" % tech["entry"] if tech.get("entry")
+                                      else "—")),
+                    "port_env": tech.get("env") or []},
+            "file_count": len(files),
+        }
+        (stage / "release.json").write_text(
+            json.dumps(rmeta, ensure_ascii=False, indent=1), encoding="utf-8")
+        (stage / "README.md").write_text(
+            _readme_text(project, type_id, tech, rmeta, orig_readme, panel_label),
+            encoding="utf-8")
+        (stage / "run.sh").write_text(_run_sh(tech), encoding="utf-8")
+        os.chmod(stage / "run.sh", 0o755)
+        (stage / "run.bat").write_text(_run_bat(tech), encoding="utf-8")
+
+        out = config.EXPORTS_DIR / ("%s-release-%s.zip" % (project, stamp))
+        out.parent.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            for f in sorted(stage.rglob("*")):
+                if f.is_file():
+                    zf.write(f, arcname="%s/%s" % (project,
+                                                   f.relative_to(stage).as_posix()))
+        bad = None
+        with zipfile.ZipFile(out) as zf:
+            bad = zf.testzip()
+            zipped = len(zf.namelist())
+        verify = verify_release(out, project)
+        res = {"ok": bool(verify["ok"] and bad is None), "path": str(out),
+               "name": out.name, "files": zipped,
+               "size_bytes": out.stat().st_size, "integrity_bad_file": bad,
+               "version": RELEASE_VERSION, "build": stamp,
+               "technology": tech, "verify": verify}
+        log.info("release built: %s (%d files, ok=%s)", out.name, zipped, res["ok"])
+        return res
+    finally:
+        shutil.rmtree(stage, ignore_errors=True)
+
+
+def verify_release(zip_path: Path, project: str) -> dict:
+    """Full structural verification of a release ZIP (no Factory code inside)."""
+    checks, problems = {}, []
+    with zipfile.ZipFile(zip_path) as zf:
+        bad = zf.testzip()
+        names = zf.namelist()
+        rel_names = []
+        top = project + "/"
+        for n in names:
+            if not n.startswith(top):
+                problems.append("نام غیرمنتظرهٔ بسته: " + n)
+                continue
+            rel_names.append(n[len(top):])
+        def has(p):
+            return p in rel_names and \
+                zf.getinfo(top + p).file_size > 0
+        checks["integrity"] = bad is None
+        checks["single_root_folder"] = not problems
+        forbidden = [n for n in rel_names if RELEASE_FORBIDDEN_RE.search(n)]
+        checks["no_factory_or_secret_files"] = not forbidden
+        if forbidden:
+            problems.append("فایل ممنوع داخل بسته: " + ", ".join(forbidden[:6]))
+        checks["release_json"] = has("release.json")
+        rmeta = {}
+        if checks["release_json"]:
+            try:
+                rmeta = json.loads(zf.read(top + "release.json").decode("utf-8"))
+                for k in ("name", "type", "version", "technology"):
+                    if k not in rmeta:
+                        problems.append("release.json فاقد کلید: " + k)
+                if rmeta.get("name") != project:
+                    problems.append("release.json name ناهم‌خوان")
+                if rmeta.get("type") not in config.PROJECT_TYPE_SPECS:
+                    problems.append("release.json type نامعتبر: %r"
+                                    % rmeta.get("type"))
+                if not isinstance((rmeta.get("technology") or {}).get("deps"), list):
+                    problems.append("release.json technology.deps لیست نیست")
+            except ValueError as exc:
+                problems.append("release.json خراب: %s" % exc)
+        checks["readme"] = has("README.md")
+        checks["run_sh"] = has("run.sh")
+        checks["run_bat"] = has("run.bat")
+        tech = rmeta.get("technology") or {}
+        entry = tech.get("entry")
+        checks["entry_present"] = bool(entry and has(entry))
+        if tech.get("kind") == "static-web":
+            checks["index_html"] = has("index.html")
+        if tech.get("kind") == "python-server":
+            checks["server_py"] = has("server.py") or has("main.py")
+        checks["files_present"] = len(rel_names) > 2
+    return {"ok": not problems and all(checks.values()),
+            "checks": checks, "problems": problems}

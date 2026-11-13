@@ -1,0 +1,27 @@
+== OpenCode bridge acceptance tests (AI Factory v0.2.0) ==
+  ✅ panel health
+  ✅ GET /workspace.html
+  ✅ GET /work.js
+  ✅ GET /style.css
+  ✅ bridge running
+  ✅ opencode version 2.2.6
+  ✅ status exposes no secrets (only base_url/pid/version)
+  ✅ models list nonempty & contains glm-5.3-flash-free
+  ✅ test project created
+  ✅ session created (ses_e3b4029d6ffemlKf5H71nEWANZ)
+  ✅ session location inside projects/
+  ✅ history bad id -> 400
+  ✅ history junk id -> 400
+  ✅ cross-project message -> 403
+  ✅ history outside projects/ -> 403
+  ✅ message accepted
+  ✅ real model response arrived: "87"
+  ✅ SSE proxy delivered 10 delta/step events
+  ✅ interrupt accepted
+  ✅ permission request raised (per_1c4c0cd55001QnTIW01TLMrwIb)
+  ✅ permission reply ok
+  ✅ file written after approval
+  ✅ no token leakage in browser payloads
+  ✅ opencode serve bound to 127.0.0.1 only
+
+== نتیجه: 24 موفق، 0 ناموفق  ==

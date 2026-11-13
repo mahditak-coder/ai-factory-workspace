@@ -1,0 +1,88 @@
+════ R3-1/P0 — محصول fullstack-python آماده (ساخت واقعی مدل)
+  ✅ R3-1-P0 وظیفهٔ builder برای r3-store-fspy
+  ✅ R3-1-P0 فایل‌های کلیدی محصول
+════ R3-1/A — تشخیص فناوری و قواعد استثنا
+  ✅ R3-1-A:api
+  ✅ R3-1-A:static
+  ✅ R3-1-A:pwa
+  ✅ R3-1-A:fs_env
+  ✅ R3-1-A:fspy
+  ✅ R3-1-A:exclusions
+  ✅ R3-1-A:allowed_normal
+════ R3-1/B — بستهٔ انتشار برای هر ۱۰ نوع (ساخت + استخراج + ساختار + استقلال مسیرها)
+  ✅ R3-1-B:p6-page-211542 API 201 + ok + verify + version(1.0.0/static-web)
+  ✅ R3-1-B:p6-page-211542 صفر فایل داخلی/محرمانه/کش/آزمایشی
+  ✅ R3-1-B:p6-page-211542 release.json (name/type/version/deps)
+  ✅ R3-1-B:p6-page-211542 README+راهنما+run.sh+run.bat+entry(index.html)
+  ✅ R3-1-B:p6-page-211542 صفر وابستگی پنهان به Termux/Factory
+  ✅ R3-1-B:r2-webapp-calc API 201 + ok + verify + version(1.0.0/static-web)
+  ✅ R3-1-B:r2-webapp-calc صفر فایل داخلی/محرمانه/کش/آزمایشی
+  ✅ R3-1-B:r2-webapp-calc release.json (name/type/version/deps)
+  ✅ R3-1-B:r2-webapp-calc README+راهنما+run.sh+run.bat+entry(index.html)
+  ✅ R3-1-B:r2-webapp-calc صفر وابستگی پنهان به Termux/Factory
+  ✅ R3-1-B:p8-app-demo API 201 + ok + verify + version(1.0.0/static-web)
+  ✅ R3-1-B:p8-app-demo صفر فایل داخلی/محرمانه/کش/آزمایشی
+  ✅ R3-1-B:p8-app-demo release.json (name/type/version/deps)
+  ✅ R3-1-B:p8-app-demo README+راهنما+run.sh+run.bat+entry(index.html)
+  ✅ R3-1-B:p8-app-demo صفر وابستگی پنهان به Termux/Factory
+  ✅ R3-1-B:p6-shop-211542 API 201 + ok + verify + version(1.0.0/static-web)
+  ✅ R3-1-B:p6-shop-211542 صفر فایل داخلی/محرمانه/کش/آزمایشی
+  ✅ R3-1-B:p6-shop-211542 release.json (name/type/version/deps)
+  ✅ R3-1-B:p6-shop-211542 README+راهنما+run.sh+run.bat+entry(index.html)
+  ✅ R3-1-B:p6-shop-211542 صفر وابستگی پنهان به Termux/Factory
+  ✅ R3-1-B:r2-dash-sales API 201 + ok + verify + version(1.0.0/static-web)
+  ✅ R3-1-B:r2-dash-sales صفر فایل داخلی/محرمانه/کش/آزمایشی
+  ✅ R3-1-B:r2-dash-sales release.json (name/type/version/deps)
+  ✅ R3-1-B:r2-dash-sales README+راهنما+run.sh+run.bat+entry(index.html)
+  ✅ R3-1-B:r2-dash-sales صفر وابستگی پنهان به Termux/Factory
+  ✅ R3-1-B:r2-tool-passgen API 201 + ok + verify + version(1.0.0/static-web)
+  ✅ R3-1-B:r2-tool-passgen صفر فایل داخلی/محرمانه/کش/آزمایشی
+  ✅ R3-1-B:r2-tool-passgen release.json (name/type/version/deps)
+  ✅ R3-1-B:r2-tool-passgen README+راهنما+run.sh+run.bat+entry(index.html)
+  ✅ R3-1-B:r2-tool-passgen صفر وابستگی پنهان به Termux/Factory
+  ✅ R3-1-B:r2-api-notes API 201 + ok + verify + version(1.0.0/python-server)
+  ✅ R3-1-B:r2-api-notes صفر فایل داخلی/محرمانه/کش/آزمایشی
+  ✅ R3-1-B:r2-api-notes release.json (name/type/version/deps)
+  ✅ R3-1-B:r2-api-notes README+راهنما+run.sh+run.bat+entry(server.py)
+  ✅ R3-1-B:r2-api-notes صفر وابستگی پنهان به Termux/Factory
+  ✅ R3-1-B:p6-ai-211542 API 201 + ok + verify + version(1.0.0/python-server)
+  ✅ R3-1-B:p6-ai-211542 صفر فایل داخلی/محرمانه/کش/آزمایشی
+  ✅ R3-1-B:p6-ai-211542 release.json (name/type/version/deps)
+  ✅ R3-1-B:p6-ai-211542 README+راهنما+run.sh+run.bat+entry(server.py)
+  ✅ R3-1-B:p6-ai-211542 صفر وابستگی پنهان به Termux/Factory
+  ✅ R3-1-B:af4mdl-115543 API 201 + ok + verify + version(1.0.0/python-server)
+  ✅ R3-1-B:af4mdl-115543 صفر فایل داخلی/محرمانه/کش/آزمایشی
+  ✅ R3-1-B:af4mdl-115543 release.json (name/type/version/deps)
+  ✅ R3-1-B:af4mdl-115543 README+راهنما+run.sh+run.bat+entry(server.py)
+  ✅ R3-1-B:af4mdl-115543 صفر وابستگی پنهان به Termux/Factory
+  ✅ R3-1-B:r3-store-fspy API 201 + ok + verify + version(1.0.0/python-server)
+  ✅ R3-1-B:r3-store-fspy صفر فایل داخلی/محرمانه/کش/آزمایشی
+  ✅ R3-1-B:r3-store-fspy release.json (name/type/version/deps)
+  ✅ R3-1-B:r3-store-fspy README+راهنما+run.sh+run.bat+entry(server.py)
+  ✅ R3-1-B:r3-store-fspy صفر وابستگی پنهان به Termux/Factory
+════ R3-1/C — اجرای مستقل هر محصول از داخل ZIP استخراج‌شده
+  ✅ R3-1-C:p6-page-211542 اجرای مستقل با run.sh → 200 (بدون Factory)
+  ✅ R3-1-C:r2-webapp-calc اجرای مستقل با run.sh → 200 (بدون Factory)
+  ✅ R3-1-C:p8-app-demo اجرای مستقل با run.sh → 200 (بدون Factory)
+  ✅ R3-1-C:p6-shop-211542 اجرای مستقل با run.sh → 200 (بدون Factory)
+  ✅ R3-1-C:r2-dash-sales اجرای مستقل با run.sh → 200 (بدون Factory)
+  ✅ R3-1-C:r2-tool-passgen اجرای مستقل با run.sh → 200 (بدون Factory)
+  ✅ R3-1-C:pwa-assets manifest.json+sw.js → 200
+  ✅ R3-1-C:api health بدون Factory
+  ✅ R3-1-C:api POST /api/items (200/201+id)
+  ✅ R3-1-C:api GET /api/items
+  ✅ R3-1-C:ai-tool health+ai.html بدون Factory
+  ✅ R3-1-C:fullstack ریشهٔ UI بدون Factory
+  ✅ R3-1-C:fullstack /api/health بدون Factory
+  ✅ R3-1-C:fullstack db در بوت بدون بستهٔ db ساخته شد
+  ✅ R3-1-C:fullstack-python ریشهٔ UI بدون Factory
+  ✅ R3-1-C:fullstack-python /api/health بدون Factory
+  ✅ R3-1-C:fullstack-python db در بوت بدون بستهٔ db ساخته شد
+════ R3-1/D — مصونیت سورس محصولات اصلی
+  ✅ R3-1-D هر ۱۰ درخت سورس بایت‌به‌بایت دست‌نخورده
+════ R3-1/E — رگرسیون P5..P10 + R2
+  ❌ reg-p10-1 exit=1 (ببین: /data/data/com.termux/files/usr/tmp/r3/reg-p10-1.log)
+  ✅ reg-r2-1 exit=0
+──────────────────
+نتیجهٔ R3-1: 78 موفق، 1 ناموفق
+ناموفق: |reg-p10-1
