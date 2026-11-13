@@ -929,6 +929,22 @@ class Handler(BaseHTTPRequestHandler):
         factory.delete_project(name, confirm is True)
         self._json({"ok": True, "deleted": name, "backup": bkp.get("path")})
 
+    def _valid_agent_or_none(self, raw) -> tuple[str | None, tuple[int, str] | None]:
+        """AF-06.2 — validate an optional agent name sent from the panel UI.
+        Only agents that really exist in the registry AND are enabled are
+        accepted; an empty/absent value returns (None, None) = old behavior."""
+        agent = str(raw or "").strip() or None
+        if not agent:
+            return None, None
+        from core import agents as agentsmod
+        try:
+            a = agentsmod.get_agent(agent)
+        except agentsmod.AgentError as exc:
+            return None, (exc.status, exc.message)
+        if not a.get("enabled"):
+            return None, (400, f"عامل «{agent}» غیرفعال است")
+        return agent, None
+
     def _api_factory_plan(self) -> None:
         from core import factory, requestcheck
         data = self._read_json()
@@ -937,8 +953,12 @@ class Handler(BaseHTTPRequestHandler):
             return
         project = str(data.get("project", "")).strip()
         goal = str(data.get("goal", "")).strip()
-        # AF-06.1: optional agent selection scopes the memory context
-        agent = str(data.get("agent") or "").strip() or None
+        # AF-06.2: optional agent selection — validated against the real
+        # registry (exists + enabled); absent = previous behavior
+        agent, aerr = self._valid_agent_or_none(data.get("agent"))
+        if aerr:
+            self._error(aerr[0], aerr[1])
+            return
         if not _Name.match(project):
             self._error(400, "پروژه نامعتبر")
             return
@@ -1540,8 +1560,12 @@ class Handler(BaseHTTPRequestHandler):
             self._error(400, "invalid JSON body")
             return
         project = str(data.get("project", "")).strip()
-        # AF-06.1: optional agent selection scopes the memory context
-        agent = str(data.get("agent") or "").strip() or None
+        # AF-06.2: optional agent selection — validated against the real
+        # registry (exists + enabled); absent = previous behavior
+        agent, aerr = self._valid_agent_or_none(data.get("agent"))
+        if aerr:
+            self._error(aerr[0], aerr[1])
+            return
         if not _Name.match(project):
             self._error(400, "پروژه نامعتبر")
             return

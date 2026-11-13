@@ -159,6 +159,25 @@ function refreshProjectDependent() {
 }
 
 /* ---------------- pipeline (plan & generate) ---------------- */
+/* AF-06.2: انتخاب عامل در UI → درخواست‌های plan و fix. منبع فهرست:
+ * /api/agents (ساختار واقعی Factory)؛ گزینهٔ خالی «بدون عامل» = رفتار قبلی.
+ * هیچ عامل پیش‌فرضی اختراع نمی‌شود. */
+async function loadAgentSelects() {
+  const sels = ["#plAgent", "#ckAgent"];
+  let agents = [];
+  try { agents = (await api("/api/agents")).agents.filter((a) => a.enabled); }
+  catch { return; /* selects stay with their single default option */ }
+  for (const s of sels) {
+    const el = $(s);
+    if (!el) continue;
+    const cur = el.value;
+    el.innerHTML = `<option value="">بدون عامل (حافظهٔ فقط پروژه)</option>`
+      + agents.map((a) => `<option value="${esc(a.name)}">${esc(a.name)}</option>`).join("");
+    if (cur && agents.some((a) => a.name === cur)) el.value = cur;
+  }
+}
+loadAgentSelects();
+
 $("#btnPlan").addEventListener("click", async () => {
   const project = $("#plProj").value;
   if (!project) return msg("#plMsg", "پروژه را انتخاب کنید", "err");
@@ -166,7 +185,8 @@ $("#btnPlan").addEventListener("click", async () => {
   try {
     const r = await api("/api/factory/plan", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ project, goal: $("#plGoal").value.trim() }),
+      body: JSON.stringify({ project, goal: $("#plGoal").value.trim(),
+                             agent: $("#plAgent").value }),
     });
     msg("#plMsg", "برنامه‌ریزی در جریان است (نشست " + r.session_id.slice(0, 12) + "…)", "ok");
     pollPlan();
@@ -431,7 +451,8 @@ $("#btnFix").addEventListener("click", async () => {
   try {
     const r = await api("/api/factory/fix", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ project: p, attempts: 2 }),
+      body: JSON.stringify({ project: p, attempts: 2,
+                             agent: $("#ckAgent").value }),
     });
     $("#ckResult").textContent =
       (r.fixed ? "✔ اصلاح شد" : "✘ اصلاح نشد") + "\n" +
