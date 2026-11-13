@@ -210,12 +210,30 @@ def check_pwa(d: Path, base: str, errors: list) -> None:
     if not sw.is_file():
         errors.append({"file": "sw.js", "kind": "sw-missing",
                        "message": "sw.js (Service Worker) در پروژه نیست"})
-    else:
-        swtxt = sw.read_text(encoding="utf-8", errors="replace")
-        if '"fetch"' not in swtxt and "'fetch'" not in swtxt:
-            errors.append({"file": "sw.js", "kind": "sw-no-fetch",
-                           "message": "Service Worker باید یک fetch handler "
-                                      "داشته باشد (پیش‌نیاز آفلاین)"})
+        return
+    swtxt = sw.read_text(encoding="utf-8", errors="replace")
+    if '"fetch"' not in swtxt and "'fetch'" not in swtxt:
+        errors.append({"file": "sw.js", "kind": "sw-no-fetch",
+                       "message": "Service Worker باید یک fetch handler "
+                                  "داشته باشد (پیش‌نیاز آفلاین)"})
+    # P9-1 — precache resolution: the SW's install-time SHELL/precache list
+    # must be a list of REAL, servable URLs (each must return 200). A broken
+    # entry makes cache.addAll() reject → SW never activates → no offline.
+    m = re.search(r"(?:SHELL|PRECACHE)\s*=\s*\[(.*?)\]", swtxt, re.DOTALL)
+    if m:
+        urls = re.findall(r"""['"]([^'"]+)['"]""", m.group(1))
+        for u in urls:
+            if not u or not (u.startswith("./") or u.startswith("/")
+                             or u == "./"):
+                errors.append({"file": "sw.js", "kind": "precache-invalid-url",
+                               "message": f"URL precache نامعتبر: {u}"})
+                continue
+            code, _ = _fetch(base + "/" + u.lstrip("./").lstrip("/"))
+            if code != 200:
+                errors.append({"file": "sw.js", "kind": "precache-unresolvable",
+                               "message": f"URL precache {u} با HTTP "
+                                          f"{code} سرو نمی‌شود؛ cache.addAll "
+                                          "نمی‌تواند SW را فعال کند"})
     shell_js = [d / "app.js", d / "index.html"] + sorted(
         p for p in d.glob("*.js") if p.name not in ("sw.js", "app.js"))
     # a REAL registration call — the string "serviceWorker" alone (e.g. a
