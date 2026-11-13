@@ -428,7 +428,7 @@ def plan_text(project: str) -> str | None:
 
 
 def generate(project: str, goal: str, include_plan: str | None = None,
-             model: str | None = None) -> dict:
+             model: str | None = None, agent: str | None = None) -> dict:
     """Kick off a REAL build session in the project directory.
 
     P7-0: every build owns a NEW session — concurrent generations never
@@ -437,6 +437,8 @@ def generate(project: str, goal: str, include_plan: str | None = None,
     is recorded so the panel view and fix_request target the right build.
     P7-3: `model` optionally overrides the model for THIS build only
     ("providerID/modelID" — the agent registry routes through here).
+    AF-06: `agent` is passed to the bridge so the injected memory context is
+    scoped to this agent's own memory (project context is scoped by `project`).
     """
     if not (goal or "").strip():
         raise OcError(400, "هدف پروژه خالی است")
@@ -456,7 +458,7 @@ def generate(project: str, goal: str, include_plan: str | None = None,
         instruction += FS_REQUIREMENT
     elif ptype in ("webpage", "shop", "dashboard", "webtool", "webapp"):
         instruction += "\nالزام نهایی این درخواست: وجود index.html اجراپذیر در ریشه پروژه الزامی است."
-    resp = prompt(project, sid, instruction, model=model)
+    resp = prompt(project, sid, instruction, model=model, agent=agent)
     append_history(project, "generate", f"goal={goal[:200]} session={sid}")
     touch(project, "generate")
     return {"session_id": sid, "message_id": resp["message_id"],

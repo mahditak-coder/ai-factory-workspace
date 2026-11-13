@@ -24,6 +24,7 @@ import urllib.parse
 import urllib.request
 
 import core.config as config
+import core.memory as memory
 
 log = logging.getLogger("ai-factory.opencode")
 
@@ -277,12 +278,18 @@ def set_session_model(session_id: str, provider_id: str, model_id: str) -> None:
              body={"model": {"providerID": provider_id, "modelID": model_id}}, timeout=15)
 
 
-def prompt(project: str, session_id: str, text: str, model: str | None = None) -> dict:
+def prompt(project: str, session_id: str, text: str, model: str | None = None,
+           agent: str | None = None) -> dict:
     """Send a message to a session. Returns the queued user message.
 
     `model` is an optional "providerID/modelID" override (verified: OpenCode
     accepts {"model": {"providerID": ..., "modelID": ...}} in the prompt body
     and answers with that exact model).
+
+    AF-06: `agent` scopes the injected memory context. A labeled block built by
+    memory.build_context (project/agent/global, secret-filtered, size-capped)
+    is prepended to the user text. Empty memory ⇒ no injection; retrieval
+    errors are logged, never raised.
     """
     ensure_running()
     directory = _project_dir(project)
@@ -293,7 +300,26 @@ def prompt(project: str, session_id: str, text: str, model: str | None = None) -
         raise OcError(400, "پیام خالی است")
     if len(text) > 20000:
         raise OcError(400, "پیام بیش از حد بلند است (حداکثر 20000 کاراکتر)")
-    body: dict = {"text": text}
+    payload_text = text
+    try:
+        ctx = memory.build_context(project, agent)
+    except Exception:  # never fatal — context is an enhancement only
+        log.warning("memory context unavailable; sending without it", exc_info=True)
+        ctx = ""
+    if ctx:
+        combined = ctx + "\n\n" + text
+        if len(combined) > 20000:
+            # keep the user's text intact; shrink the context block to fit
+            budget = 20000 - len(text) - 2
+            if budget > 0:
+                cut = ctx[:budget]
+                nl = cut.rfind("\n")
+                ctx = cut[:nl] if nl > 0 else cut
+            else:
+                ctx = ""
+            combined = ctx + "\n\n" + text if ctx else text
+        payload_text = combined
+    body: dict = {"text": payload_text}
     if model and "/" in model:
         prov, _, mid = model.partition("/")
         if prov and mid:

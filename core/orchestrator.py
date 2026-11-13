@@ -259,7 +259,7 @@ def _execute(task: dict, worker_id: str) -> None:
                     + "\n\nدرخواست کاربر: " + goal)
     model = agentsmod.resolve_model(agent) or None
     try:
-        res = factory.generate(project, composed, model=model)
+        res = factory.generate(project, composed, model=model, agent=agent_name)
     except OcError as exc:
         _fail(f"تولید ناموفق: {exc.message}")
         return
