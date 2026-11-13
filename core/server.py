@@ -1849,7 +1849,10 @@ class Handler(BaseHTTPRequestHandler):
     def _api_factory_release_create(self) -> None:
         # R3: clean standalone release ZIP — technology detection, generated
         # README/run scripts, release.json manifest, full structural verify.
-        from core import release
+        # AF-07: the release passes the security gate FIRST; a confirmed
+        # critical finding stops the release (409) and a gate that cannot
+        # run stops it too (fail-closed — no unscanned release ever ships).
+        from core import release, security_gate
         data = self._read_json()
         if data is None:
             self._error(400, "invalid JSON body")
@@ -1858,11 +1861,26 @@ class Handler(BaseHTTPRequestHandler):
         if not _Name.match(project):
             self._error(400, "پروژه نامعتبر")
             return
+        try:
+            gate = security_gate.scan(project, mode="release")
+        except Exception as exc:  # noqa: BLE001 — fail closed, never unscanned
+            log.error("security gate crashed on %s: %s", project, exc)
+            self._error(500, "دروازهٔ امنیت قابل اجرا نشد؛ انتشار متوقف شد")
+            return
+        if gate["blocked"]:
+            self._error(409, security_gate.summary(gate), gate["critical"])
+            return
         res = release.build_release(project)
+        res["security_gate"] = {"ok": True,
+                                "warnings": gate["warnings"],
+                                "files_scanned": gate["files_scanned"]}
         self._json({"ok": True, **res}, status=201)
 
     def _api_factory_export_create(self) -> None:
-        from core import exporter
+        # AF-07: same security gate as release — export is also a release
+        # path (the ZIP leaves the factory). Confirmed critical findings
+        # block it; a crashed gate blocks it (fail closed).
+        from core import exporter, security_gate
         data = self._read_json()
         if data is None:
             self._error(400, "invalid JSON body")
@@ -1872,7 +1890,19 @@ class Handler(BaseHTTPRequestHandler):
         if not _Name.match(project):
             self._error(400, "پروژه نامعتبر")
             return
+        try:
+            gate = security_gate.scan(project, mode="export")
+        except Exception as exc:  # noqa: BLE001 — fail closed, never unscanned
+            log.error("security gate crashed on %s: %s", project, exc)
+            self._error(500, "دروازهٔ امنیت قابل اجرا نشد؛ انتشار متوقف شد")
+            return
+        if gate["blocked"]:
+            self._error(409, security_gate.summary(gate), gate["critical"])
+            return
         res = exporter.export(project)
+        res["security_gate"] = {"ok": True,
+                                "warnings": gate["warnings"],
+                                "files_scanned": gate["files_scanned"]}
         if to_dl:
             res["downloads"] = exporter.to_downloads(res["path"])
         self._json({"ok": True, **res})

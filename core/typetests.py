@@ -332,6 +332,151 @@ def check_api(base: str, errors: list) -> None:
                                   "باید 404 باشد (حذف واقعی)"})
 
 
+class _FullstackClient:
+    """AF-07 — cookie/CSRF-aware client for fullstack products. The contract
+    it tests is read from the REAL generated code (core/fullstack_template):
+    af_session cookie, af_csrf double-submit, 401 unauthenticated,
+    403 non-admin, owner-isolated customers CRUD."""
+
+    def __init__(self, base: str):
+        self.base = base
+        self.jar: dict = {}
+        self.call("GET", "/api/csrf")          # absorb af_csrf cookie
+
+    def call(self, method: str, path: str, body=None) -> tuple[int, dict]:
+        headers = {}
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+        token = self.jar.get("af_csrf")
+        if token and method != "GET":
+            headers["X-CSRF-Token"] = token
+        if self.jar:
+            headers["Cookie"] = "; ".join(f"{k}={v}" for k, v in self.jar.items())
+        data = json.dumps(body).encode("utf-8") if body is not None else None
+        req = urllib.request.Request(self.base + path, data=data,
+                                     method=method, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as resp:
+                code, raw = resp.status, resp.read()
+                setc = resp.headers.get_all("Set-Cookie")
+        except urllib.error.HTTPError as e:
+            code, raw = e.code, e.read()
+            setc = e.headers.get_all("Set-Cookie")
+        except (urllib.error.URLError, OSError):
+            return 0, {}
+        for c in setc or []:
+            name, _, val = c.split(";")[0].partition("=")
+            name, val = name.strip(), val.strip()
+            if name and val:
+                self.jar[name] = val
+        try:
+            return code, json.loads(raw.decode("utf-8", "replace"))
+        except ValueError:
+            return code, {}
+
+
+def check_fullstack(base: str, errors: list, tag: str) -> None:
+    """AF-07 — real behavioural contract for fullstack products, exercised
+    over live HTTP against the running product:
+      * unauthenticated access refused (401) on user/admin resources
+      * valid login works; wrong password refused (401)
+      * first registered user is admin, second is a normal user
+      * admin/user separation (user on admin endpoint → 403)
+      * real CRUD (create/list/update/read-back/delete/verify-gone)
+      * per-user data isolation (another user never sees the record)
+    Endpoint/semantics source: core/fullstack_template/app/{api,auth}.py."""
+    def err(kind: str, message: str) -> None:
+        errors.append({"file": "server.py", "kind": kind, "message": message})
+
+    u_admin = f"afq-admin-{tag}"
+    u_user = f"afq-user-{tag}"
+    u_third = f"afq-third-{tag}"
+    c_admin, c_user, c_other = (_FullstackClient(base) for _ in range(3))
+
+    # ۱) بدون احراز — منابع محافظت‌شده باید 401 بدهند (contract: _OK_AUTH)
+    code, _ = c_admin.call("GET", "/api/me")
+    if code != 401:
+        err("fs-auth-required", f"GET /api/me بدون احراز → {code}؛ 401 لازم است")
+    code, _ = c_admin.call("GET", "/api/customers")
+    if code != 401:
+        err("fs-auth-required", f"GET /api/customers بدون احراز → {code}؛ 401 لازم است")
+    code, _ = c_admin.call("GET", "/api/admin/users")
+    if code != 401:
+        err("fs-admin-anon", f"GET /api/admin/users بدون احراز → {code}؛ 401 لازم است")
+
+    # ۲) ثبت‌نام — اولین کاربر db تازه مدیر است (contract: auth.register)
+    code, d = c_admin.call("POST", "/api/auth/register",
+                           {"username": u_admin, "password": "afq-Pass-1"})
+    role1 = ((d or {}).get("user") or {}).get("role")
+    if code != 201 or not role1:
+        err("fs-register", f"register → {code}؛ 201 و role لازم است")
+    is_admin = role1 == "admin"
+
+    # ۳) ورود معتبر / نامعتبر
+    code, _ = c_admin.call("POST", "/api/auth/login",
+                           {"username": u_admin, "password": "afq-WRONG-0"})
+    if code != 401:
+        err("fs-login-wrong", f"login با رمز اشتباه → {code}؛ 401 لازم است")
+    code, _ = c_admin.call("POST", "/api/auth/login",
+                           {"username": u_admin, "password": "afq-Pass-1"})
+    if code != 200:
+        err("fs-login", f"login معتبر → {code}؛ 200 لازم است")
+    code, d = c_admin.call("GET", "/api/me")
+    if code != 200 or ((d or {}).get("user") or {}).get("username") != u_admin:
+        err("fs-me", f"GET /api/me پس از ورود → {code}")
+
+    # ۴) تفکیک مدیر/کاربر عادی
+    code, d = c_user.call("POST", "/api/auth/register",
+                          {"username": u_user, "password": "afq-Pass-2"})
+    role2 = ((d or {}).get("user") or {}).get("role")
+    if is_admin and role2 != "user":
+        err("fs-roles", f"کاربر دوم باید role=user باشد؛ {role2}")
+    code, _ = c_user.call("GET", "/api/admin/users")
+    if code != 403:
+        err("fs-admin-user", f"کاربر عادی روی admin/users → {code}؛ 403 لازم است")
+    if is_admin:
+        code, d = c_admin.call("GET", "/api/admin/users")
+        if code != 200 or not (d or {}).get("users"):
+            err("fs-admin-ok", f"مدیر روی admin/users → {code}؛ 200 لازم است")
+
+    # ۵) CRUD واقعی + جداسازی دادهٔ کاربران
+    code, d = c_user.call("POST", "/api/customers",
+                          {"name": "آزمون AF07", "phone": "021-0000"})
+    row = (d or {}).get("customer") or {}
+    cid = row.get("id")
+    if code != 201 or not cid:
+        err("fs-crud-create", f"POST /api/customers → {code}؛ 201 لازم است")
+        return
+    code, d = c_user.call("GET", "/api/customers")
+    if not any(x.get("id") == cid for x in (d or {}).get("customers", [])):
+        err("fs-crud-list", "آیتم تازه‌ساخته در لیست صاحبش نیست")
+    # جداسازی: کاربر دیگر نباید رکورد این کاربر را ببیند
+    c_other.call("POST", "/api/auth/register",
+                 {"username": u_third, "password": "afq-Pass-3"})
+    code, d = c_other.call("GET", "/api/customers")
+    if code != 200 or any(x.get("id") == cid
+                          for x in (d or {}).get("customers", [])):
+        err("fs-isolation", "رکورد کاربر نزد کاربر دیگر دیده شد — جداسازی نقض شد")
+    code, _ = c_user.call("POST", f"/api/customers/{cid}/update",
+                          {"name": "آزمون AF07 نوین", "phone": "021-1111"})
+    if code != 200:
+        err("fs-crud-update", f"update → {code}؛ 200 لازم است")
+    code, d = c_user.call("GET", "/api/customers")
+    got = [x for x in (d or {}).get("customers", []) if x.get("id") == cid]
+    if not got or got[0].get("name") != "آزمون AF07 نوین":
+        err("fs-crud-readback", "مقدار به‌روزشده خوانده نشد")
+    code, _ = c_user.call("POST", "/api/customers",
+                          {"name": "شرکت", "phone": "بدون-شکل!!"})
+    if code != 400:
+        err("fs-validation", f"ورودی نامعتبر → {code}؛ 400 لازم است")
+    code, _ = c_user.call("DELETE", f"/api/customers/{cid}", {})
+    if code != 200:
+        err("fs-crud-delete", f"DELETE → {code}؛ 200 لازم است")
+    code, d = c_user.call("GET", "/api/customers")
+    if any(x.get("id") == cid for x in (d or {}).get("customers", [])):
+        err("fs-crud-delete-verify", "رکورد پس از حذف هنوز هست")
+
+
 def _product_type(d: Path) -> str:
     try:
         from core import factory
@@ -513,10 +658,37 @@ def run(project: str, timeout_boot: float = BOOT_WAIT_S) -> dict:
             if kind_meta == "pwa":
                 check_pwa(d, base, errors)
         elif kind in ("python", "node"):
-            probe_service(port, errors,
-                          need_ai_html=(kind_meta == "ai-tool"))
-            if kind_meta == "api":
-                check_api(base, errors)
+            if kind_meta.startswith("fullstack"):
+                # AF-07: fullstack products follow the REAL template contract
+                # — the generated server has no /api/health route; its
+                # liveness+schema endpoint is /api/csrf ({"ok": true}).
+                code, txt = _fetch(base + "/api/csrf")
+                if code == 0:
+                    errors.append({"file": "server.py", "kind": "process-dead",
+                                   "message": "سرور پروژه پاسخ نداد "
+                                              "(پورت بسته است)"})
+                elif code != 200:
+                    errors.append({"file": "server.py", "kind": "health-non200",
+                                   "message": f"GET /api/csrf → {code}؛ "
+                                              "پاسخ 200 لازم است"})
+                else:
+                    ok_json = False
+                    try:
+                        ok_json = json.loads(txt).get("ok") is True
+                    except ValueError:
+                        pass
+                    if not ok_json:
+                        errors.append({"file": "server.py",
+                                       "kind": "health-schema",
+                                       "message": "پاسخ /api/csrf باید JSON "
+                                                  "با \"ok\": true باشد"})
+                    else:
+                        check_fullstack(base, errors, time.strftime("%H%M%S"))
+            else:
+                probe_service(port, errors,
+                              need_ai_html=(kind_meta == "ai-tool"))
+                if kind_meta == "api":
+                    check_api(base, errors)
         else:
             return {"ran": True, "ok": False, "no_coverage": True,
                     "note": _NO_COVER + f" (نوع {kind} قرارداد اجرایی ندارد)",
