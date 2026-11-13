@@ -46,13 +46,9 @@ node_modules/
 *~
 .DS_Store
 
-# ── فایل‌های حاوی رمز کار پنل (اعتبار زندهٔ محلی) — تا پارامتری‌شدن
-#    در مأموریتی آینده، خارج از Git می‌مانند (AF-05: رمز هرگز وارد Git نمی‌شود)
-/scripts/ai-factory-panel-login
-/scripts/fullstack_e2e.py
-/scripts/fullstack_model_e2e.py
-/scripts/ai-factory-test-p5
-/scripts/ai-factory-test-p6
-/scripts/ai-factory-p8-2-build
-/scripts/ai-factory-test-p10-1
-/docs/test-reports/p7/REPORT.md
+# ── اعتبار پنل (AF-05.1) ──
+# رمز پنل دیگر در هیچ سورس/مستندی ثابت نیست؛ در فایل امن خارج از مخزن است:
+#   ~/.af-panel/panel-pass.txt  (0600، زیر HOME — خارج از ریشهٔ این مخزن)
+# برای دفاع لایه‌ای، هر نسخه‌ای از آن اگر داخل مخزن ظاهر شود ممنوع است:
+panel-pass.txt
+.af-panel/
