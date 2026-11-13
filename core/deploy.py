@@ -261,12 +261,18 @@ def _check_release(project: str, release_path: str | None) -> tuple:
        or not rel.name.startswith("%s-release-" % project) \
        or not rel.name.endswith(".zip") or not rel.is_file():
         raise DeployError("بستهٔ انتشار نامعتبر یا خارج از exports/", 400)
-    v = releasemod.verify_release(rel, project)
+    try:
+        v = releasemod.verify_release(rel, project)
+        with zipfile.ZipFile(rel) as zf:
+            meta = json.loads(zf.read("%s/release.json" % project)
+                              .decode("utf-8"))
+    except zipfile.BadZipFile:
+        raise DeployError("بستهٔ انتشار خراب است (zip ناخوانا)", 400) from None
     if not v.get("ok"):
+        reasons = list(v.get("problems") or []) + \
+            [k for k, val in (v.get("checks") or {}).items() if not val]
         raise DeployError("بستهٔ انتشار از نظر ساختاری نامعتبر: %s"
-                          % "; ".join(v.get("problems") or []), 400)
-    with zipfile.ZipFile(rel) as zf:
-        meta = json.loads(zf.read("%s/release.json" % project).decode("utf-8"))
+                          % "; ".join(reasons), 400)
     return rel, meta
 
 
@@ -675,9 +681,9 @@ def rollback(project: str, dest_name: str, confirm: bool = False) -> dict:
     rel = config.EXPORTS_DIR / previous["release_path"]
     if not rel.is_file():
         raise DeployError("بستهٔ نسخهٔ قبلی در exports موجود نیست", 404)
-    meta = None
-    with zipfile.ZipFile(rel) as zf:
-        meta = json.loads(zf.read("%s/release.json" % project).decode("utf-8"))
+    # P10-1 — همان گودال deploy: راستی‌آزمایی کامل بستهٔ هدفِ بازگشت؛
+    # zip خراب/ناقص = DeployError تمیز، هرگز بازکردن خام zip.
+    rel, meta = _check_release(project, str(rel))
     started = time.time()
     steps = [{"step": "target", "ok": True,
               "detail": "بازگشت به %s (build=%s) از %s"
