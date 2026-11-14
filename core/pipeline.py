@@ -42,7 +42,7 @@ WAIT_S = 480          # model turn ceiling (same as orchestrator TASK_TIMEOUT_S)
 FIX_MAX = 2           # fix cycles (same as orchestrator acceptance budget)
 HISTORY_MAX = 100     # per-pipeline bounded event log (oldest evict)
 
-STAGES = ("plan", "generate", "test", "quality", "release", "deliver")
+STAGES = ("plan", "generate", "deps", "test", "quality", "release", "deliver")
 # types the pipeline may carry end-to-end; android has its own build engine
 SUPPORTED_TYPES = set(config.PROJECT_TYPE_SPECS) - {"android"}
 
@@ -332,6 +332,46 @@ def _run_stages(p: dict, tid: str) -> None:
                                  since_message_id=resp.get("message_id")):
             raise PipelineError(500, "تولید مدل به مهلت رسید یا ناموفق بود")
         p = _done(p, "generate", {"session": resp["session_id"][-12:]})
+
+    # ── 2.5) DEPS (AF-19): declared ≠ installed ≠ usable — survey first,
+    # real install only if something declared is missing, re-survey after,
+    # and an honest 422 (package + reason) when install can't be verified.
+    if "deps" not in p["done"]:
+        p = _set(p, stage="deps")
+        from core import deps as depsmod, runner as runnermod
+        sv = depsmod.survey(project)
+        declared = list(sv.get("requirements_declared") or [])
+        missing = list(sv.get("missing_requirements") or [])
+        # declared-but-unused: keep going, but say it honestly
+        third = {t.replace("-", "_").lower()
+                 for t in (sv.get("python_imports_third_party") or [])}
+        unused = [x for x in declared
+                  if depsmod.split_req(x)[0].replace("-", "_").lower()
+                  .split("_")[0] not in third]
+        if missing:
+            ins = runnermod.install_deps(project)
+            if not ins.get("verified"):
+                raise PipelineError(
+                    422, "وابستگی‌های اعلام‌شده نصب/تأیید نشدند — ادامه ممنوع: "
+                    + ((ins.get("note") or "")[:240] or "دلیل نامشخص"),
+                    result={"install": {k: ins.get(k) for k in
+                             ("installed", "note", "failed_packages",
+                              "offline", "unverified", "output")},
+                            "missing": missing})
+            sv = depsmod.survey(project)
+            still = list(sv.get("missing_requirements") or [])
+            if still:
+                raise PipelineError(
+                    422, "پس از نصب، این وابستگی‌ها هنوز واردشدنی نیستند: "
+                    + ", ".join(still)[:240],
+                    result={"missing_after_install": still})
+            p = _done(p, "deps", {"installed": declared,
+                                  "missing_before": missing})
+        elif declared:
+            p = _done(p, "deps", {"installed": declared,
+                                  "declared_unused": unused})
+        else:
+            p = _done(p, "deps", {"note": "وابستگی خارجی اعلام نشده"})
 
     # ── 3) TEST (+ fix via the EXISTING autofix path, ≤ FIX_MAX) ─────────
     # resume: a completed test stage is never re-run (no pointless repeat)

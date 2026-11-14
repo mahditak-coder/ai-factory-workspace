@@ -18,6 +18,8 @@ Returns a plain dict, safe for the panel and for the auto-fix report.
 
 import ast
 import json
+import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -44,8 +46,109 @@ def _declared_requirements(d: Path) -> list[str]:
     for ln in req.read_text(encoding="utf-8", errors="replace").splitlines():
         ln = ln.strip()
         if ln and not ln.startswith(("#", "-")):
-            out.append(ln.split("==")[0].split(">=")[0].split("~=")[0].strip())
+            # AF-19 — local artifact lines (wheel/sdist path) normalize to
+            # their distribution name so probe mapping stays consistent
+            out.append(split_req(ln)[0])
     return [x for x in out if x]
+
+
+def split_req(line: str) -> tuple[str, str]:
+    """AF-19 — (name, version_spec) from a raw requirement line.
+    Local artifact lines (wheel/sdist path) yield the distribution name
+    so probe candidate mapping stays the same as index requirements."""
+    text = line.split(";")[0].strip()
+    low = text.lower()
+    if low.endswith((".whl", ".tar.gz", ".zip")):
+        return Path(text.replace("\\", "/")).name.split("-")[0], ""
+    spec = ""
+    for marker in ("==", ">=", "<=", "~=", "!=", ">", "<"):
+        if marker in text:
+            name, _, spec = text.partition(marker)
+            spec = marker + spec
+            break
+    else:
+        name = text
+    return name.strip(), spec.strip()
+
+
+def _version_of(dist_name: str) -> str | None:
+    """Installed version from real metadata (in-process, offline-safe)."""
+    try:
+        import importlib.metadata as md
+        return md.version(dist_name)
+    except Exception:  # noqa: BLE001 — PackageNotFoundError / invalid name
+        return None
+
+
+def _version_ok(installed: str | None, spec: str) -> bool | None:
+    """Honest version-spec check (==, ~=, >=, <=, >, <); None = unknown."""
+    if not installed or not spec:
+        return None
+    op = spec[:2] if spec[:2] in ("==", ">=", "<=", "~=", "!=") \
+        else (spec[:1] if spec[:1] in (">", "<") else "")
+    ver = spec[len(op):].strip() if op else ""
+    if not op or not ver:
+        return None
+
+    def key(v: str):
+        try:
+            return tuple(int(p) for p in v.split("."))
+        except ValueError:
+            return None
+    a, b = key(installed), key(ver)
+    if a is None or b is None:
+        return None
+    if op == "==":
+        return a == b
+    if op == "!=":
+        return a != b
+    if op == ">=":
+        return a >= b
+    if op == "<=":
+        return a <= b
+    if op == ">":
+        return a > b
+    if op == "<":
+        return a < b
+    if op == "~=":            # compatible release: same prefix, >= floor
+        return a[:len(b)] == b and a >= b
+    return None
+
+
+def requirements_status(d: Path) -> dict[str, dict]:
+    """AF-19 — per-requirement three-state evidence (additive to survey).
+    declared = present in requirements.txt; installed = importable probe;
+    usable = installed AND the pinned version (if any) really matches.
+    An entry is never reported installed unless the probe truly passed."""
+    out: dict[str, dict] = {}
+    req = d / "requirements.txt"
+    if not req.is_file():
+        return out
+    for ln in req.read_text(encoding="utf-8", errors="replace").splitlines():
+        ln = ln.strip()
+        if not ln or ln.startswith(("#", "-")):
+            continue
+        name, spec = split_req(ln)
+        if not name:
+            continue
+        base = name.replace("-", "_").lower()
+        candidates = {base, name.lower(), base.split("_")[0]}
+        probe = any(_module_importable(c, d) for c in candidates)
+        entry = {"declared": True, "installed": probe,
+                 "state": "installed" if probe else "missing"}
+        if probe and spec:
+            ver = _version_of(name) or _version_of(base)
+            ok = _version_ok(ver, spec)
+            entry["version"] = ver
+            entry["spec"] = spec
+            entry["version_ok"] = ok
+            if ok is False:
+                entry["state"] = "incompatible"
+            elif ok is None:
+                entry["state"] = "installed"      # probe ok; spec unknown
+        entry["usable"] = entry["state"] == "installed"
+        out[ln] = entry
+    return out
 
 
 def _imports_required(d: Path) -> set[str]:
@@ -66,23 +169,32 @@ def _imports_required(d: Path) -> set[str]:
     return mods
 
 
-def _module_importable(name: str, cwd: Path) -> bool:
+def _module_importable(name: str, cwd: Path, extra_path: str | None = None) -> bool:
     """Fresh interpreter probe: `import name` (never touches the network,
     never runs project code paths other than module import resolution).
     A module import may EXECUTE its top-level code — but this is the same
-    interpreter the project itself would use; isolated, stripped env."""
+    interpreter the project itself would use; isolated, stripped env.
+    AF-19: `extra_path` appends one PYTHONPATH entry (isolated --target
+    installs are probed in the env where the project would actually run)."""
     code = ("import importlib.util, sys\n"
             "sys.exit(0 if importlib.util.find_spec(%r) is not None else 1)"
             % name)
+    pyenv = str(cwd) if not extra_path else str(cwd) + os.pathsep + str(extra_path)
     try:
         return subprocess.run(
             [_PY, "-c", code], capture_output=True, timeout=20,
             cwd=str(cwd), shell=False,
-            env={"PYTHONPATH": str(cwd), "PATH": "/data/data/com.termux"
+            env={"PYTHONPATH": pyenv, "PATH": "/data/data/com.termux"
                  "/files/usr/bin", "HOME": str(cwd),
                  "TMPDIR": str(cwd)}).returncode == 0
     except (OSError, subprocess.TimeoutExpired):
         return False
+
+
+def importable(name: str, cwd: Path, extra_path: str | None = None) -> bool:
+    """AF-19 — public single-source-of-truth import probe, reused by
+    runner.install_deps post-install verification."""
+    return _module_importable(name, cwd, extra_path)
 
 
 def _stdlib_safe(name: str) -> bool:
@@ -165,6 +277,8 @@ def survey(project: str) -> dict:
         "requirements_declared": req_declared,
         "missing_imports": missing,
         "missing_requirements": extra_missing,
+        # AF-19 — per-requirement three-state evidence (declared/installed/usable)
+        "requirements_status": requirements_status(d),
         "package_json": package_json_ok,
         "node_deps": node_deps,
         "node_modules_installed": node_modules,

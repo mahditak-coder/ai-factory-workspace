@@ -14,6 +14,7 @@ Rules (non-negotiable):
 import json
 import logging
 import os
+import re
 import socket
 import subprocess
 import threading
@@ -341,11 +342,22 @@ def run_tests(project: str, timeout: float = 300.0) -> dict:
         return {"ran": False, "note": "اجرای آزمون ناموفق: %s" % exc}
 
 
-def install_deps(project: str, timeout: float = 300.0) -> dict:
+def install_deps(project: str, timeout: float = 300.0,
+                 target: str | None = None) -> dict:
     """pip install -r requirements.txt if present and non-trivial.
 
     Fixed argv, no shell, logged. Skipped instantly for stdlib-only
     projects (empty/comment-only requirements.txt).
+
+    AF-19 (honesty fixes, evidence-based):
+      * success is NEVER claimed from the return code alone — after pip
+        exits 0, EVERY requirement line is re-probed with the real
+        fresh-interpreter import check; unprovable lines fail the call;
+      * a failed install reports the REAL package name(s) from pip's
+        output and an explicit offline hint when the network/source is
+        unreachable;
+      * `target` (isolated envs/tests only) adds --no-index --target so
+        a LOCAL wheel installs offline without touching site-packages.
     """
     d = paths.project_dir(project)
     req = d / "requirements.txt"
@@ -357,17 +369,66 @@ def install_deps(project: str, timeout: float = 300.0) -> dict:
     if not lines:
         return {"installed": False,
                 "note": "requirements.txt خالی است (ستاندرد لایب‌ری — نصبی لازم نیست)"}
+    argv = [str(_PY), "-m", "pip", "install", "--no-input", "-r",
+            str(req.resolve())]
+    if target:
+        argv += ["--no-index", "--target", str(target)]
     try:
         proc = subprocess.run(
-            [str(_PY), "-m", "pip", "install", "--no-input", "-r",
-             str(req.resolve())], capture_output=True, text=True,
+            argv, capture_output=True, text=True,
             timeout=timeout, cwd=str(d.resolve()), shell=False,
             env={k: v for k, v in os.environ.items()
                  if k not in _ENV_BLACKLIST})
         out = (proc.stderr or proc.stdout or "").strip()
-        return {"installed": proc.returncode == 0, "exit": proc.returncode,
-                "output": out[-3000:]}
     except subprocess.TimeoutExpired:
-        return {"installed": False, "note": "نصب به سقف زمانی رسید"}
+        return {"installed": False, "verified": False,
+                "note": "نصب به سقف زمانی رسید"}
     except OSError as exc:
-        return {"installed": False, "note": str(exc)[:300]}
+        return {"installed": False, "verified": False,
+                "note": str(exc)[:300]}
+    if proc.returncode != 0:
+        pkgs, offline = _parse_fail(out)
+        note = "نصب pip ناموفق بود"
+        if pkgs:
+            note += " — بسته‌ها: " + ", ".join(pkgs)
+        if offline:
+            note += " — منبع نصب در دسترس نیست (آفلاین/شبکه)"
+        return {"installed": False, "exit": proc.returncode,
+                "output": out[-3000:], "failed_packages": pkgs,
+                "offline": offline, "verified": False, "note": note}
+    # ---- AF-19: exit 0 is NOT success until every line truly imports ----
+    from core import deps as depsmod
+    unverified = []
+    for ln in lines:
+        name, _spec = depsmod.split_req(ln)
+        base = name.replace("-", "_").lower()
+        cands = {base, name.lower(), base.split("_")[0]}
+        if not any(depsmod.importable(c, d, extra_path=target)
+                   for c in cands):
+            unverified.append(ln)
+    if unverified:
+        return {"installed": False, "exit": proc.returncode,
+                "verified": False, "unverified": unverified,
+                "output": out[-3000:],
+                "note": "pip کد خروج ۰ داد اما این وابستگی‌ها واردشدنی "
+                        "نیستند — «نصب موفق» ثبت نمی‌شود: "
+                        + ", ".join(unverified)}
+    return {"installed": True, "exit": proc.returncode, "verified": True,
+            "output": out[-3000:],
+            "note": "نصب و واردشدنی بودن همهٔ وابستگی‌ها با پروب واقعی تأیید شد"}
+
+
+_DIST_FAIL_RE = re.compile(
+    r"No matching distribution found for ([A-Za-z0-9_.\-]+)")
+_OFFLINE_HINTS = ("failed to resolve", "retrying", "connection",
+                  "timed out", "network is unreachable",
+                  "could not fetch url")
+
+
+def _parse_fail(out: str) -> tuple[list[str], bool]:
+    """AF-19 — extract the REAL failed package name(s) and offline
+    evidence from actual pip output (no guessing from the return code)."""
+    pkgs = sorted(set(_DIST_FAIL_RE.findall(out or "")))
+    low = (out or "").lower()
+    offline = any(h in low for h in _OFFLINE_HINTS)
+    return pkgs, offline
