@@ -251,7 +251,8 @@ import logging
 
 log = logging.getLogger(__name__)
 
-CTX_MAX_RECORDS = 8          # max records injected per request
+CTX_MAX_RECORDS = 8          # max records injected per request (total)
+CTX_KV_RECORDS = 6           # AF-16: KV budget — experience may use ≤ 2 more
 CTX_VALUE_MAX_CHARS = 400    # max chars of each value in the prompt
 CTX_TOTAL_MAX_CHARS = 1600   # max chars of the whole context block
 
@@ -318,10 +319,35 @@ def build_context(project: str, agent: str | None = None) -> str:
                     continue
                 seen.add(dup)
                 records.append((label, k, val))
-                if len(records) >= CTX_MAX_RECORDS:
+                if len(records) >= CTX_KV_RECORDS:
                     break
-            if len(records) >= CTX_MAX_RECORDS:
+            if len(records) >= CTX_KV_RECORDS:
                 break
+        # AF-16 — relevant PROVEN experiences for this project's type share
+        # the SAME budget (KV ≤ 6 + exp ≤ 2 ≤ CTX_MAX_RECORDS; the total
+        # char cap below is unchanged) and the SAME secret screening.
+        try:
+            ptype = ""
+            mp = config.PROJECTS_DIR / project / "meta.json"
+            if project and mp.is_file():
+                ptype = str((json.loads(mp.read_text(encoding="utf-8"))
+                             or {}).get("type") or "")[:40]
+            if ptype:
+                from core import experience
+                for label, k, v in experience.context_records(ptype):
+                    if _is_secret(k, v):
+                        log.info("memory ctx: experience filtered as secret")
+                        continue
+                    dup = (k.lower(), v)
+                    if dup in seen:
+                        continue
+                    seen.add(dup)
+                    records.append((label, k, v))
+                    if len(records) >= CTX_MAX_RECORDS:
+                        break
+        except Exception:  # noqa: BLE001 — experience is an enhancement
+            log.warning("experience context unavailable; continuing",
+                        exc_info=True)
         if not records:
             return ""
 

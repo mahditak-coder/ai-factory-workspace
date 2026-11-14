@@ -23,6 +23,7 @@ fake fix, rollback if anything changed, status NEEDS_REVIEW/FAIL.
 import json
 import logging
 import shutil
+import sys
 import time
 from pathlib import Path
 
@@ -111,6 +112,59 @@ def _save_report(d: Path, report: dict) -> None:
     (fd / REPORT_NAME).write_text(
         json.dumps(report, ensure_ascii=False, indent=1) + "\n",
         encoding="utf-8")
+
+
+def _record_experience(project: str, pre: dict, post: dict,
+                       scope: dict) -> None:
+    """AF-16 — store the PROVEN fix as an experience (only fully green
+    outcomes reach here). Never fatal: a storage problem is logged, the
+    green fix itself stays valid."""
+    try:
+        from core import experience
+        kinds = sorted({e.get("kind") or "?" for e in pre["errors"]}
+                       | {e.get("kind") or "?" for e in
+                          ((pre["tests"].get("contract") or {}).get("errors")
+                           or [])})
+        ptype = factory._meta_type(project)
+        tech = "Python %s" % sys.version.split()[0] if ptype in (
+            "api", "fullstack", "fullstack-python", "ai-tool") else None
+        experience.record(
+            kind="+".join(kinds)[:ERRK_MAX] or "contract-fail",
+            project_type=ptype,
+            error="؛ ".join((e.get("kind") + ": " + (e.get("message") or ""))
+                            for e in (pre["errors"][:2]))[:300] or "contract",
+            solution=("اصلاح فایل(های) %s با یک دور اصلاح مدلِ محدود به هدف؛ "
+                      "سپس آزمون کامل سبز شد"
+                      % ",".join((scope.get("changed") or [])[:6]))[:1000],
+            proof={"ran": bool((post.get("tests") or {}).get("ran")),
+                   "ok": bool((post.get("tests") or {}).get("all_ok")),
+                   "source": "testrun_combined پس از اصلاح"},
+            tech=tech, env=None, failures=None,
+            source_project=project, by="autofix")
+    except Exception:  # noqa: BLE001 — enhancement, never fatal
+        log.warning("experience record failed for %s", project, exc_info=True)
+
+
+def _note_fix_failure(project: str, pre: dict) -> None:
+    """AF-16 — a PROVEN observed failure: the recorded solution (if any)
+    for this (kind, type) failed again here. Only appends when a matching
+    experience exists — never fabricates."""
+    try:
+        from core import experience
+        kinds = sorted({e.get("kind") or "?" for e in pre["errors"]})
+        if not kinds:
+            return
+        ptype = factory._meta_type(project)
+        experience.note_failure(
+            kinds[0], ptype,
+            "این راه‌حل در پروژهٔ «%s» نیز شکست خورد (rollback شد)"
+            % project[:40])
+    except Exception:  # noqa: BLE001 — enhancement, never fatal
+        log.warning("experience failure note failed for %s", project,
+                    exc_info=True)
+
+
+ERRK_MAX = 80
 
 
 def run(project: str, *, agent: str | None = None,
@@ -215,6 +269,7 @@ def run(project: str, *, agent: str | None = None,
     if post["status"] == "PASS":
         report["status"] = "PASS"
         report["note"] = "اصلاح سبز شد — آزمون‌ها دوباره اجرا و پاس شدند"
+        _record_experience(project, pre, post, scope)
         factory.append_history(
             project, "auto-fix",
             "fixed files=%s" % ",".join(scope["changed"][:8]))
@@ -226,6 +281,7 @@ def run(project: str, *, agent: str | None = None,
         report["note"] = ("خطا پس از اصلاح باقی/بدتر شد — rollback %s؛ "
                           "نیازمند بازبینی انسانی"
                           % ("موفق" if rb["ok"] else "ناموفق!"))
+        _note_fix_failure(project, pre)
         factory.append_history(project, "auto-fix-rolled-back",
                                "not-green after fix; files=%s"
                                % ",".join(scope["changed"][:8]))
