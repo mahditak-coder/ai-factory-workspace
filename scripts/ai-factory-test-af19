@@ -296,7 +296,7 @@ except Exception as e:
 checkeq "P-install آفلاین صادقانه از پنل" "installed=False offline=True" \
   "$(echo "$PDEPS" | python3 -c "import json,sys; r=json.load(sys.stdin); print('installed=%s offline=%s' % (r.get('installed'), r.get('offline', (r.get('survey') or {}).get('notes') and 'n/a')))")"
 checkeq "P-survey سه‌وضعیت texttable از پنل" "missing False" \
-  "$(echo "$PDEPS" | python3 -c "import json,sys; r=json.load(sys.stdin); st=((r.get('survey') or {}).get('requirements_status') or {}).get('texttable') or {}; print(st.get('state'), st.get('usable'))")"
+  "$(echo "$PDEPS" | python3 -c "import json,sys; r=json.load(sys.stdin); st=((r.get('survey') or {}).get('requirements_status') or {}).get('texttable==1.7.3') or {}; print(st.get('state'), st.get('usable'))")"
 pauth -fsS -X POST -H 'Content-Type: application/json' \
   -d '{"project":"af19-p","confirm":true}' http://127.0.0.1:8580/api/factory/delete >/dev/null 2>&1
 LEFTP=$(ls "$ROOT/projects" | grep -c "^af19-p")
