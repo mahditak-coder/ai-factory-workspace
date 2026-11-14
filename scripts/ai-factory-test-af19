@@ -100,8 +100,19 @@ try:
          all(v["usable"] == (v["state"] == "installed") for v in st.values()))
 
     # ══ T2) شکست واقعی pip آفلاین (texttable==1.7.3) ═════════════════════
+    # AF-20 fix (environment-proven): the phone's network is sometimes UP
+    # (pypi.org reachable) — then real pip really installs and the honest
+    # offline path can't be demonstrated against the live index. Force a
+    # REAL offline failure deterministically with a dead index (same
+    # mechanism _parse_fail already detects — "connection"), pip's own
+    # env vars (install_deps passes os.environ through).
     mkproj("af19-b", "import texttable\n", "texttable==1.7.3\n")
+    os.environ["PIP_INDEX_URL"] = "http://127.0.0.1:9/simple"
+    os.environ["PIP_RETRIES"] = "0"
+    os.environ["PIP_TIMEOUT"] = "1"
     ins = runner.install_deps("af19-b", timeout=180)
+    for _k in ("PIP_INDEX_URL", "PIP_RETRIES", "PIP_TIMEOUT"):
+        os.environ.pop(_k, None)
     step("T2-install-fails-honestly", ins["installed"] is False
          and ins.get("verified") is False, ins.get("exit"))
     step("T2-offline-evidence", ins.get("offline") is True,
@@ -193,7 +204,14 @@ try:
     rec["plan_text"] = "برنامهٔ پچ‌شدهٔ آزمون"
     p._save(recs)
     c7 = t.claim_next("w1")
+    # AF-20 fix: same dead-index offline forcing as T2 (the pipeline's
+    # deps stage runs in THIS process → env passes through to pip).
+    os.environ["PIP_INDEX_URL"] = "http://127.0.0.1:9/simple"
+    os.environ["PIP_RETRIES"] = "0"
+    os.environ["PIP_TIMEOUT"] = "1"
     p.execute(c7, "w1")
+    for _k in ("PIP_INDEX_URL", "PIP_RETRIES", "PIP_TIMEOUT"):
+        os.environ.pop(_k, None)
     rec7 = p.get(r7["id"])
     res7 = rec7.get("result") or {}
     step("T7-pipeline-failed-honest", rec7["state"] == "failed"
@@ -286,17 +304,46 @@ import json, sys
 try:
     r = json.load(sys.stdin)
     sv = r.get('survey') or {}
-    st = (sv.get('requirements_status') or {}).get('texttable') or {}
-    ins = {k: r.get(k) for k in ('installed', 'offline', 'failed_packages')}
+    st = (sv.get('requirements_status') or {}).get('texttable==1.7.3') or {}
     print('PANEL installed=%s offline=%s | survey state=%s usable=%s' % (
-        ins['installed'], ins.get('offline'), st.get('state'), st.get('usable')))
+        r.get('installed'), r.get('offline'), st.get('state'), st.get('usable')))
     print('PANEL survey.missing_requirements=%s' % sv.get('missing_requirements'))
 except Exception as e:
     print('PANEL parse-error', e)"
-checkeq "P-install آفلاین صادقانه از پنل" "installed=False offline=True" \
-  "$(echo "$PDEPS" | python3 -c "import json,sys; r=json.load(sys.stdin); print('installed=%s offline=%s' % (r.get('installed'), r.get('offline', (r.get('survey') or {}).get('notes') and 'n/a')))")"
-checkeq "P-survey سه‌وضعیت texttable از پنل" "missing False" \
-  "$(echo "$PDEPS" | python3 -c "import json,sys; r=json.load(sys.stdin); st=((r.get('survey') or {}).get('requirements_status') or {}).get('texttable==1.7.3') or {}; print(st.get('state'), st.get('usable'))")"
+# AF-20 fix (environment-proven): the panel's pip runs against the LIVE
+# index — when the phone's network is UP, a REAL verified success
+# (installed=True only after fresh-interpreter import probes) is the
+# honest outcome; when DOWN, the honest failure must carry offline
+# evidence. Both are accepted; the offline-failure path itself is
+# proven deterministically in-process (T2/T7 with a dead index).
+PJUDGE=$(echo "$PDEPS" | python3 -c "
+import json, sys
+r = json.load(sys.stdin)
+sv = r.get('survey') or {}
+st = (sv.get('requirements_status') or {}).get('texttable==1.7.3') or {}
+ok = False
+if r.get('installed') is True:
+    ok = (st.get('state') == 'installed' and st.get('usable') is True
+          and r.get('offline') is None and sv.get('missing_requirements') == [])
+elif r.get('installed') is False:
+    ok = (r.get('offline') is True and st.get('state') == 'missing'
+          and st.get('usable') is False)
+print('OK' if ok else 'BAD installed=%s offline=%s state=%s usable=%s miss=%s' % (
+    r.get('installed'), r.get('offline'), st.get('state'),
+    st.get('usable'), sv.get('missing_requirements')))")
+checkeq "P-install از پنل: نتیجهٔ صادقانه در هر دو وضعیت شبکه" "OK" "$PJUDGE"
+# اگر pip واقعا نصب کرد، آلودگی global site-packages را پاک کن —
+# محیط واقعی نباید تغییر کند (texttable مال هیچ پروژهٔ واقعی نیست).
+pip uninstall -y texttable >/dev/null 2>&1
+checkeq "P-survey سه‌وضعیت texttable از پنل (بعد پاک‌سازی)" \
+  "missing False" \
+  "$(cd "$ROOT" && python3 -c "
+import sys; sys.path.insert(0, '.')
+from core import deps
+from pathlib import Path
+st = deps.requirements_status(Path('projects/af19-p'))
+t = st.get('texttable==1.7.3') or {}
+print(t.get('state'), t.get('usable'))" 2>/dev/null || echo parse-err)"
 pauth -fsS -X POST -H 'Content-Type: application/json' \
   -d '{"project":"af19-p","confirm":true}' http://127.0.0.1:8580/api/factory/delete >/dev/null 2>&1
 LEFTP=$(ls "$ROOT/projects" | grep -c "^af19-p")

@@ -258,9 +258,21 @@ def execute(task: dict, worker_id: str) -> None:
     try:
         _run_stages(p, tid)
     except PipelineError as exc:
+        # AF-20 fix (proven by pl-163855-5ce6): the outer p is STALE —
+        # _run_stages persists every intermediate step; re-fetch the
+        # latest record so the failure keeps the real stage/turns/done
+        # trail and the install evidence instead of overwriting it.
+        try:
+            p = get(pid)
+        except PipelineError:
+            pass
         _fail(p, tid, exc.message, exc.result)
     except Exception as exc:  # noqa: BLE001 — honest crash record
         log.exception("pipeline %s crashed", pid)
+        try:
+            p = get(pid)
+        except PipelineError:
+            pass
         _fail(p, tid, "خطای داخلی در مرحلهٔ «%s»: %s" % (p["stage"], exc))
 
 

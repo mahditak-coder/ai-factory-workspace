@@ -45,7 +45,11 @@ def _declared_requirements(d: Path) -> list[str]:
     out = []
     for ln in req.read_text(encoding="utf-8", errors="replace").splitlines():
         ln = ln.strip()
-        if ln and not ln.startswith(("#", "-")):
+        # AF-20 fix (proven by the real pipeline): "//" is a comment here —
+        # same filter install_deps and release.py already use; the scaffolded
+        # fullstack template's "// deliberately empty" line must NOT be
+        # parsed as a requirement.
+        if ln and not ln.startswith(("#", "-", "//")):
             # AF-19 — local artifact lines (wheel/sdist path) normalize to
             # their distribution name so probe mapping stays consistent
             out.append(split_req(ln)[0])
@@ -126,7 +130,7 @@ def requirements_status(d: Path) -> dict[str, dict]:
         return out
     for ln in req.read_text(encoding="utf-8", errors="replace").splitlines():
         ln = ln.strip()
-        if not ln or ln.startswith(("#", "-")):
+        if not ln or ln.startswith(("#", "-", "//")):
             continue
         name, spec = split_req(ln)
         if not name:
