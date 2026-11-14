@@ -1,0 +1,234 @@
+"""AF-15 — اصلاح خودکار کنترل‌شده: snapshot → fix مدل → کنترل محدوده →
+آزمون دوباره → rollback در شکست. بدون حلقهٔ بی‌نهایت، بدون تغییر بی‌اجازه
+خارج از محدوده.
+
+Cycle semantics (ONE controlled round per call — no infinite loop):
+  1. quality.evaluate (real: static + own tests + contracts)
+  2. PASS  → no model call at all; report is honest
+  3. FAIL  → snapshot EVERY file (sha256 manifest + content copies) →
+             ONE fix_request to the build session (only the error files,
+             explicitly scoped) → wait_done (bounded)
+  4. scope control: recompute the manifest — a file changed/added/deleted
+     OUTSIDE the target set ⇒ rollback (the model went out of scope)
+  5. re-run quality — kept ONLY if fully green (status == PASS);
+     unchanged-or-worse (or partial improvement) ⇒ rollback
+  6. rollback restores the snapshot and verifies byte-identity; a failed
+     rollback is reported loudly (never silent success)
+  7. report persisted in .factory/quality.json + history entry
+
+Model failure (provider error / timeout) is an HONEST failure path: no
+fake fix, rollback if anything changed, status NEEDS_REVIEW/FAIL.
+"""
+
+import json
+import logging
+import shutil
+import time
+from pathlib import Path
+
+import core.config as config
+from core import paths, factory
+from core import quality as qualitymod
+
+log = logging.getLogger("ai-factory.autofix")
+
+SNAP_DIRNAME = "af15-snap"
+REPORT_NAME = "quality.json"
+FIX_WAIT_S = 300.0             # bounded model wait — no infinite loop
+MAX_TARGET_FILES = 15
+
+
+def _manifest(d: Path) -> dict:
+    """sha256 of every project file (excludes .factory/node_modules/…)."""
+    import hashlib
+    out = {}
+    skip = config.EXPORT_EXCLUDE_NAMES
+    for f in sorted(d.rglob("*")):
+        if not f.is_file():
+            continue
+        if set(f.parts) & skip or f.suffix.lower() == ".pyc":
+            continue
+        rel = f.relative_to(d).as_posix()
+        out[rel] = hashlib.sha256(f.read_bytes()).hexdigest()
+    return out
+
+
+def _scope_report(before: dict, after: dict, targets: set) -> dict:
+    changed = sorted(k for k in after if k in before and after[k] != before[k])
+    added = sorted(k for k in after if k not in before)
+    deleted = sorted(k for k in before if k not in after)
+    touched = set(changed) | set(added) | set(deleted)
+    out_of_scope = sorted(touched - targets)
+    return {"changed": changed, "added": added, "deleted": deleted,
+            "out_of_scope": out_of_scope,
+            "in_scope": bool(not out_of_scope)}
+
+
+def _rollback(d: Path, manifest: dict, snap_dir: Path) -> dict:
+    """Restore the project to the exact snapshot state; verify byte-identity.
+    Returns {"ok": bool, "restored": [...], "removed": [...], "error": ...}."""
+    restored, removed, problems = [], [], []
+    snap_root = snap_dir / "files"
+    # 1) delete files that did not exist before
+    for f in sorted(d.rglob("*")):
+        if not f.is_file():
+            continue
+        rel = f.relative_to(d).as_posix()
+        if rel.startswith(".factory/"):
+            continue
+        if rel not in manifest:
+            try:
+                f.unlink()
+                removed.append(rel)
+            except OSError as exc:
+                problems.append(f"delete {rel}: {exc}")
+    # 2) restore every pre-existing file byte-for-byte
+    for rel, want in manifest.items():
+        dst = d / rel
+        try:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            src = snap_root / rel
+            if not src.is_file():
+                problems.append(f"snapshot missing: {rel}")
+                continue
+            data = src.read_bytes()
+            if not dst.exists() or \
+                    __import__("hashlib").sha256(dst.read_bytes()).hexdigest() != want:
+                dst.write_bytes(data)
+                restored.append(rel)
+        except OSError as exc:
+            problems.append(f"restore {rel}: {exc}")
+    # 3) verify
+    got = _manifest(d)
+    ok = got == manifest and not problems
+    return {"ok": ok, "restored": restored, "removed": removed,
+            "error": "; ".join(problems)[:300] or None}
+
+
+def _save_report(d: Path, report: dict) -> None:
+    fd = d / ".factory"
+    fd.mkdir(parents=True, exist_ok=True)
+    (fd / REPORT_NAME).write_text(
+        json.dumps(report, ensure_ascii=False, indent=1) + "\n",
+        encoding="utf-8")
+
+
+def run(project: str, *, agent: str | None = None,
+        boot: bool = True) -> dict:
+    """One controlled auto-fix cycle for *project* (must be a factory
+    project). Never touches files outside the project. Returns the full
+    quality report with fix/rollback evidence."""
+    d = paths.project_dir(project)
+    pre = qualitymod.evaluate(project, boot=boot)
+    report = {
+        "project": project, "started": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "before": pre, "fix": None, "after": None, "status": pre["status"],
+        "rolled_back": False, "note": "",
+    }
+    if pre["status"] == "PASS":
+        report["note"] = "خطای قطعی یا آزمون سرخ وجود ندارد — اصلاحی انجام نشد"
+        _save_report(d, report)
+        factory.append_history(project, "quality",
+                               "AF-15 quality=PASS (no fix needed)")
+        return report
+
+    # ---- target files: only files named in DEFINITE errors + contract ----
+    errs = list(pre["errors"])
+    for e in (pre["tests"].get("contract", {}).get("errors") or []):
+        if not e.get("file"):
+            # contract errors may lack a file (e.g. process-dead) — aim the
+            # model at the project entry for the project's type
+            t = ""
+            try:
+                t = factory._meta_type(project)
+            except Exception:            # noqa: BLE001 — cosmetic only
+                pass
+            e = dict(e, file=("index.html" if t in (
+                "webpage", "webapp", "pwa", "shop", "dashboard", "webtool")
+                else "server.py"))
+        errs.append(e)
+    targets = sorted({str(e.get("file") or "").strip()
+                      for e in errs if str(e.get("file") or "").strip()}
+                     )[:MAX_TARGET_FILES]
+    if not targets:
+        report["note"] = ("خطا فایل هدف مشخص نمی‌کند — اصلاح خودکار انجام "
+                          "نشد (NEEDS_REVIEW صادقانه)")
+        _save_report(d, report)
+        factory.append_history(project, "quality",
+                               "AF-15 no-target-files (review)")
+        return report
+
+    # ---- snapshot EVERYTHING (content copies + manifest) ----
+    snap_dir = d / ".factory" / SNAP_DIRNAME
+    if snap_dir.exists():
+        shutil.rmtree(snap_dir)
+    (snap_dir / "files").mkdir(parents=True)
+    skip = config.EXPORT_EXCLUDE_NAMES
+    for f in sorted(d.rglob("*")):
+        if not f.is_file() or set(f.parts) & skip or f.suffix.lower() == ".pyc":
+            continue
+        rel = f.relative_to(d).as_posix()
+        dst = snap_dir / "files" / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(f, dst)
+    before_manifest = _manifest(d)
+
+    # ---- ONE bounded model fix round, scoped to the target files ----
+    fix = {"requested_files": targets, "model_ok": None, "scope": None}
+    try:
+        req = factory.fix_request(project, errs, cycle_no=2, agent=agent,
+                                  files=targets)
+        done = factory.wait_done(req["session_id"], timeout=FIX_WAIT_S,
+                                 since_message_id=req["message_id"])
+        fix["model_ok"] = bool(done)
+        if not done:
+            fix["note"] = "مدل در مهلت پاسخ نداد (بدون خطای مدل ثبت‌شده)"
+    except Exception as exc:                 # noqa: BLE001 — honest failure
+        fix["model_ok"] = False
+        fix["note"] = "درخواست اصلاح ناموفق: %s" % str(exc)[:200]
+    report["fix"] = fix
+
+    # ---- scope control: out-of-scope change ⇒ rollback ----
+    after_manifest = _manifest(d)
+    scope = _scope_report(before_manifest, after_manifest, set(targets))
+    fix["scope"] = scope
+    if not scope["in_scope"]:
+        rb = _rollback(d, before_manifest, snap_dir)
+        report["rolled_back"] = True
+        report["note"] = ("تغییر خارج از فایل‌های هدف (%s) — rollback %s"
+                          % (", ".join(scope["out_of_scope"][:5]),
+                             "موفق" if rb["ok"] else "ناموفق!"))
+        report["rollback"] = rb
+        post = qualitymod.evaluate(project, boot=boot)
+        report["after"] = post
+        report["status"] = post["status"]
+        _save_report(d, report)
+        factory.append_history(project, "auto-fix-rolled-back",
+                               "out-of-scope: " + ", ".join(
+                                   scope["out_of_scope"][:5]))
+        shutil.rmtree(snap_dir, ignore_errors=True)
+        return report
+
+    # ---- re-test: keep ONLY if fully green ----
+    post = qualitymod.evaluate(project, boot=boot)
+    report["after"] = post
+    if post["status"] == "PASS":
+        report["status"] = "PASS"
+        report["note"] = "اصلاح سبز شد — آزمون‌ها دوباره اجرا و پاس شدند"
+        factory.append_history(
+            project, "auto-fix",
+            "fixed files=%s" % ",".join(scope["changed"][:8]))
+    else:
+        rb = _rollback(d, before_manifest, snap_dir)
+        report["rolled_back"] = True
+        report["rollback"] = rb
+        report["status"] = post["status"]
+        report["note"] = ("خطا پس از اصلاح باقی/بدتر شد — rollback %s؛ "
+                          "نیازمند بازبینی انسانی"
+                          % ("موفق" if rb["ok"] else "ناموفق!"))
+        factory.append_history(project, "auto-fix-rolled-back",
+                               "not-green after fix; files=%s"
+                               % ",".join(scope["changed"][:8]))
+    _save_report(d, report)
+    shutil.rmtree(snap_dir, ignore_errors=True)
+    return report

@@ -436,6 +436,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._api_factory_generation_view(q)
             elif route == "/api/factory/check":
                 self._api_factory_check(q)
+            elif route == "/api/factory/quality":
+                self._api_factory_quality(q)
             elif route == "/api/factory/types":
                 self._api_factory_types(q)
             elif route == "/api/deploy/dests":
@@ -549,6 +551,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._api_factory_run_stop()
             elif route == "/api/factory/fix":
                 self._api_factory_fix()
+            elif route == "/api/factory/autofix":
+                self._api_factory_autofix()
             elif route == "/api/factory/export":
                 self._api_factory_export_create()
             elif route == "/api/factory/release":
@@ -1591,6 +1595,47 @@ class Handler(BaseHTTPRequestHandler):
         d = _paths.project_dir(project)
         res = checker.check(d)
         res["project"] = project
+        self._json({"ok": True, "result": res})
+
+    def _api_factory_quality(self, q: dict) -> None:
+        # AF-15 — honest quality report (definite errors / warnings /
+        # real tests) with final status PASS / FAIL / NEEDS_REVIEW.
+        from core import quality
+        project = q.get("project", "")
+        if not _Name.match(project):
+            self._error(400, "پروژه نامعتبر")
+            return
+        boot = str(q.get("boot", "1")) not in ("0", "false", "no")
+        try:
+            res = quality.evaluate(project, boot=boot)
+        except Exception as exc:  # noqa: BLE001 — honest failure, no fake pass
+            self._error(500, f"ارزیابی کیفیت ناموفق: {exc}")
+            return
+        self._json({"ok": True, "result": res})
+
+    def _api_factory_autofix(self) -> None:
+        # AF-15 — ONE controlled fix cycle: snapshot → scoped model fix →
+        # scope verify → re-test → rollback unless fully green.
+        from core import autofix
+        data = self._read_json()
+        if data is None:
+            self._error(400, "invalid JSON body")
+            return
+        project = str(data.get("project", "")).strip()
+        if not _Name.match(project):
+            self._error(400, "پروژه نامعتبر")
+            return
+        boot = str(data.get("boot", "1")) not in ("0", "false", "no")
+        agent, aerr = self._valid_agent_or_none(data.get("agent"))
+        if aerr:
+            self._error(aerr[0], aerr[1])
+            return
+        try:
+            res = autofix.run(project, agent=agent, boot=boot)
+        except Exception as exc:  # noqa: BLE001 — honest failure
+            log.error("autofix failed for %s: %s", project, exc)
+            self._error(500, f"اصلاح خودکار ناموفق: {exc}")
+            return
         self._json({"ok": True, "result": res})
 
     def _api_factory_fix(self) -> None:

@@ -21,6 +21,9 @@ from core.opencode_bridge import (
     OcError, create_session, history, prompt, sessions, state,
 )
 
+# AF-15 — cap for the file-scope list inside a fix instruction
+MAX_FIX_FILES = 10
+
 PROJECTS = config.PROJECTS_DIR
 
 log_name = "ai-factory.factory"
@@ -506,17 +509,24 @@ def _meta_type_label(project: str) -> str:
 
 
 def fix_request(project: str, errors: list[dict], cycle_no: int,
-                agent: str | None = None) -> dict:
+                agent: str | None = None,
+                files: list[str] | None = None) -> dict:
     """Send real error report to the build session (engine's repair step).
 
     AF-06.1: `agent` scopes the injected memory context exactly like
-    generate; callers without an agent keep the previous behavior."""
+    generate; callers without an agent keep the previous behavior.
+    AF-15: `files` (optional) scopes the fix to the named target files —
+    the instruction asks the model to touch ONLY those files (the caller
+    still verifies scope afterwards; this is guidance, not trust)."""
     sid = generation_session(project)
     if not sid:
         raise OcError(400, "نشست تولید برای این پروژه وجود ندارد")
     lines = ["بررسی خودکار خطا یافت کرد؛ فقط همین خطاها را مینیمالِ و دقیق اصلاح کن و پاسخ کوتاه بده (بدون بازسازی کل پروژه):"]
     for e in errors[:15]:
         lines.append(f"- فایل {e.get('file')}: {e.get('kind')} → {e.get('message')}")
+    if files:
+        lines.append("\nمحدودهٔ مجاز تغییر: فقط فایل‌های زیر — هیچ فایل دیگری را نساز، حذف نکن یا تغییر نده: "
+                     + ", ".join(files[:MAX_FIX_FILES]))
     instruction = (RTL_INSTRUCTIONS.format(
         project=project, type=_meta_type_label(project))
         + TYPE_REQUIREMENTS.get(_meta_type(project), "")
