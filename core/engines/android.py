@@ -299,8 +299,18 @@ class AndroidEngine:
 
         kind = "aab" if str(opts.get("kind", "apk")).lower() == "aab" else "apk"
         sign = bool(opts.get("sign"))
-        vcode = int(opts.get("version_code") or 1)
-        vname = str(opts.get("version_name") or "1.0.0")
+        # AF-12 — پیوند نسخهٔ برنامه با نسخهٔ مستقل پروژه (قاعدهٔ صریح، بدون حدس):
+        #   version_name  = نسخهٔ پروژه (MAJOR.MINOR.PATCH از meta.json)
+        #   version_code  = MAJOR*10000 + MINOR*100 + PATCH (قطعی و مستند)
+        #   اگر صریحاً به API داده شده باشد، همان استفاده می‌شود (سازگاری عقب).
+        from core import release as release_mod
+        pver = release_mod.project_version(d)
+        _maj, _min, _pat = (int(x) for x in pver.split("."))
+        opt_vn = opts.get("version_name")
+        opt_vc = opts.get("version_code")
+        vname = str(opt_vn) if opt_vn not in (None, "") else pver
+        vcode = int(opt_vc) if opt_vc not in (None, "") else \
+            _maj * 10000 + _min * 100 + _pat
         pkg = val["info"]["package"]
 
         build_dir = d / "build" / "android"
@@ -406,6 +416,41 @@ class AndroidEngine:
             art["path"] = str(dst)
             art["sha256"] = self._sha256(dst)
 
+        # AF-12 — استاندارد انتشار همان بستهٔ وب: release.json + MANIFEST.sha256
+        # در پوشهٔ تحویل؛ سپس راستی‌آزمایی با همان الگوریتم (اعتبارسنجی پیش از تحویل).
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        dmeta = {
+            "name": project, "type": "android-app", "version": vname,
+            "version_code": vcode, "project_version": pver,
+            "version_source": ("explicit-opt" if vname != pver else "project"),
+            "build": stamp, "kind": kind, "package": pkg,
+            "signed": bool(sign), "sign_verified": signed_ok,
+            "mode": "minimal", "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "generator": "AI-Factory Android engine (AF-12 delivery standard)",
+            "badging": record.get("badging") or {},
+            "artifacts": artifacts,
+        }
+        (out_dir / "release.json").write_text(
+            json.dumps(dmeta, ensure_ascii=False, indent=1), encoding="utf-8")
+        mlines = []
+        for f in sorted(out_dir.iterdir()):
+            if f.is_file() and f.name != "MANIFEST.sha256":
+                mlines.append("%s  %s" % (self._sha256(f), f.name))
+        (out_dir / "MANIFEST.sha256").write_text(
+            "\n".join(mlines) + "\n", encoding="utf-8")
+        # اعتبارسنجی بستهٔ نهایی پیش از تحویل — شکست = خطای صادقانه، بدون تحویل
+        for line in (out_dir / "MANIFEST.sha256").read_text(
+                encoding="utf-8").splitlines():
+            h, _, fn = line.partition("  ")
+            if self._sha256(out_dir / fn) != h:
+                raise EngineError(500,
+                    "اعتبارسنجی بستهٔ تحویل ناموفق: هش «%s» مطابق manifest نیست" % fn)
+        for metaf, label in (("release.json", "release.json"),
+                             ("MANIFEST.sha256", "MANIFEST.sha256")):
+            art = self._record_artifact(out_dir / metaf, label)
+            art["sha256"] = self._sha256(out_dir / metaf)
+            artifacts[metaf] = art
+
         report = {
             "ok": True, "project": project, "package": pkg, "kind": kind,
             "version_name": vname, "version_code": vcode,
@@ -440,12 +485,17 @@ class AndroidEngine:
         return {"path": str(p), "label": label, "size": Path(p).stat().st_size}
 
     def _verify_apk(self, log, apk: Path, expect_signed: bool) -> dict:
-        vout = self._run(log, "apksigner verify",
-                         [shutil.which("apksigner"), "verify", "-v", str(apk)])
-        signed = "Verified using v2 scheme (APK Signature Scheme v2): true" in vout or \
-                 "Verified using v3 scheme (APK Signature Scheme v3): true" in vout
-        if expect_signed and not signed:
-            raise EngineError(500, "امضای APK تأیید نشد — صادقانه ناموفق")
+        signed = False
+        # AF-12: APK بدون امضا چیزی برای راستی‌آزمایی امضا ندارد —
+        # apksigner verify فقط وقتی امضا درخواست شده اجرا شود (قبلاً
+        # ساخت بدون امضا همیشه اینجا می‌شکست — باگ واقعی).
+        if expect_signed:
+            vout = self._run(log, "apksigner verify",
+                             [shutil.which("apksigner"), "verify", "-v", str(apk)])
+            signed = "Verified using v2 scheme (APK Signature Scheme v2): true" in vout or \
+                     "Verified using v3 scheme (APK Signature Scheme v3): true" in vout
+            if not signed:
+                raise EngineError(500, "امضای APK تأیید نشد — صادقانه ناموفق")
         badging = self._run(log, "aapt2 dump badging",
                             [shutil.which("aapt2"), "dump", "badging", str(apk)])
         b = {}

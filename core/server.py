@@ -450,6 +450,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._api_factory_history(q)
             elif route == "/api/factory/export":
                 self._api_factory_export_list_or_download(q)
+            elif route == "/api/factory/version":
+                self._api_factory_version_get(q)
             # AF-03: موتور اندروید + Release Center
             elif route == "/api/engines":
                 self._api_engines_list()
@@ -551,6 +553,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._api_factory_export_create()
             elif route == "/api/factory/release":
                 self._api_factory_release_create()
+            elif route == "/api/factory/version":
+                self._api_factory_version_set()
             elif route == "/api/deploy/dests":
                 self._api_deploy_dests_save()
             elif route == "/api/deploy/preflight":
@@ -876,6 +880,46 @@ class Handler(BaseHTTPRequestHandler):
         log.info("factory project create: %s type=%s (uid=%s)",
                  name, ptype, _os.getpid())
         self._json({"ok": True, "project": created}, 201)
+
+    def _api_factory_version_get(self, q: dict) -> None:
+        """AF-12 — نسخهٔ مستقل پروژه (خواندن). GET /api/factory/version?project=…"""
+        from core import release
+        project = str(q.get("project", "")).strip()
+        if not _Name.match(project):
+            self._error(400, "پروژه نامعتبر")
+            return
+        try:
+            version = release.project_version(_paths.project_dir(project))
+        except FileNotFoundError:
+            self._error(404, "پروژه یافت نشد: " + project)
+            return
+        except ValueError as exc:
+            self._error(409, str(exc))
+            return
+        self._json({"ok": True, "project": project, "version": version})
+
+    def _api_factory_version_set(self) -> None:
+        """AF-12 — تنظیم صریح نسخهٔ پروژه (تنها راه تغییر؛ بدون افزایش خودکار).
+        POST /api/factory/version {"project": …, "version": "1.2.0"}"""
+        from core import release
+        data = self._read_json()
+        if data is None:
+            self._error(400, "invalid JSON body")
+            return
+        project = str(data.get("project", "")).strip()
+        if not _Name.match(project):
+            self._error(400, "پروژه نامعتبر")
+            return
+        version = str(data.get("version", "")).strip()
+        try:
+            res = release.set_version(project, version)
+        except FileNotFoundError:
+            self._error(404, "پروژه یافت نشد: " + project)
+            return
+        except ValueError as exc:
+            self._error(400, str(exc))
+            return
+        self._json({"ok": True, **res})
 
     def _api_factory_project_rename(self) -> None:
         from core import factory

@@ -39,7 +39,65 @@ from core import paths
 
 log = __import__("logging").getLogger("ai-factory.release")
 
-RELEASE_VERSION = "1.0.0"
+RELEASE_VERSION = "1.0.0"        # پیش‌فرض وقتی پروژه هنوز نسخه ندارد
+
+# AF-12 — نسخه‌گذاری مستقل هر پروژه (semver سه‌جزئی، قواعد صریح)
+#
+#  * منبعِ نسخه: فیلد «version» در meta.json خود پروژه.
+#  * نسخهٔ اولیه: پروژه‌ای که فیلد ندارد → 1.0.0 (خوانده می‌شود، بدون نوشتن).
+#  * افزایش نسخه: فقط صریح، با set_version()/API — هیچ افزایش خودکاری وجود
+#    ندارد؛ ساخت، بسته‌بندی یا شکستِ ساخت هرگز نسخه را تغییر نمی‌دهد.
+#  * فرمت مجاز: semver سخت‌گیرانه (بدون صفر پیشین) — نسخهٔ بد رد می‌شود، حدس زده نمی‌شود.
+VERSION_RE = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
+
+
+def project_version(d: Path) -> str:
+    """نسخهٔ مؤثر پروژه: meta.json.version (اعتبارسنجی‌شده) یا 1.0.0 پیش‌فرض."""
+    d = Path(d)
+    try:
+        meta = json.loads((d / "meta.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        meta = {}
+    v = meta.get("version")
+    if v is None or v == "":
+        return RELEASE_VERSION
+    v = str(v).strip()
+    if not VERSION_RE.match(v):
+        raise ValueError(
+            "نسخهٔ پروژه نامعتبر است: %r (فرمت لازم: MAJOR.MINOR.PATCH) — "
+            "با set_version اصلاح کنید" % v)
+    return v
+
+
+def set_version(project: str, version: str) -> dict:
+    """تنظیم صریح نسخهٔ پروژه (تنها راه تغییر نسخه — بدون هیچ افزایش خودکار)."""
+    version = str(version).strip()
+    if not VERSION_RE.match(version):
+        raise ValueError("نسخه نامعتبر: %r — فرمت لازم MAJOR.MINOR.PATCH "
+                         "(مثال: 1.2.0)" % version)
+    d = paths.project_dir(project)
+    mp = d / "meta.json"
+    # AF-12: پروژهٔ خالص اندروید ممکن است meta.json نداشته باشد —
+    # نخستین تنظیم صریح نسخه، آن را با نام+نسخه ایجاد می‌کند.
+    if mp.is_file():
+        meta = json.loads(mp.read_text(encoding="utf-8"))
+    else:
+        meta = {"name": project}
+    old = str(meta.get("version") or RELEASE_VERSION)   # فقط برای تاریخچه؛
+    # حتی اگر نسخهٔ فعلی دستی خراب باشد، تنظیمِ نسخهٔ درست باید ممکن باشد
+    if old == version:
+        return {"project": project, "version": version, "changed": False}
+    meta["version"] = version
+    meta["modified"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+    tmp = mp.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(meta, ensure_ascii=False, indent=1),
+                   encoding="utf-8")
+    tmp.replace(mp)
+    from core import factory
+    factory.append_history(project, "version-set",
+                           "%s → %s" % (old, version))
+    return {"project": project, "version": version, "previous": old,
+            "changed": True}
 
 STATIC_TYPES = {"webpage", "webtool", "webapp", "dashboard", "shop", "pwa"}
 PY_TYPES = {"api", "ai-tool", "fullstack", "fullstack-python"}
@@ -337,6 +395,7 @@ def build_release(project: str) -> dict:
     tech = detect_technology(d, type_id)
     stamp = time.strftime("%Y%m%d-%H%M%S")
     stage = Path(tempfile.mkdtemp(prefix="r3rel-"))
+    version = project_version(d)      # AF-12 — نسخهٔ مستقل پروژه (اعتبارسنجی‌شده)
     try:
         files = []
         for f in sorted(d.rglob("*")):
@@ -355,7 +414,7 @@ def build_release(project: str) -> dict:
             orig_readme = rp.read_text(encoding="utf-8", errors="replace")
             rp.unlink()
         rmeta = {
-            "name": project, "type": type_id, "version": RELEASE_VERSION,
+            "name": project, "type": type_id, "version": version,
             "build": stamp, "description": meta.get("description", ""),
             "source_modified": meta.get("modified", ""),
             "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
@@ -399,11 +458,19 @@ def build_release(project: str) -> dict:
             bad = zf.testzip()
             zipped = len(zf.namelist())
         verify = verify_release(out, project)
+        # AF-12 — نسخه از پروژه می‌آید (هرگز خودکار افزایش نمی‌یابد)
+        version = project_version(d)
+        zip_sha = hashlib.sha256(out.read_bytes()).hexdigest()
         res = {"ok": bool(verify["ok"] and bad is None), "path": str(out),
                "name": out.name, "files": zipped,
                "size_bytes": out.stat().st_size, "integrity_bad_file": bad,
-               "version": RELEASE_VERSION, "build": stamp,
-               "technology": tech, "verify": verify}
+               "version": version, "build": stamp,
+               "sha256": zip_sha, "technology": tech, "verify": verify}
+        # سوابق انتشار — append-only در همان history.json پروژه (بدون ساختار موازی)
+        from core import factory
+        factory.append_history(project, "release-build",
+                               "v%s build=%s files=%d sha256=%s" % (
+                                   version, stamp, zipped, zip_sha[:16]))
         log.info("release built: %s (%d files, ok=%s)", out.name, zipped, res["ok"])
         return res
     finally:
