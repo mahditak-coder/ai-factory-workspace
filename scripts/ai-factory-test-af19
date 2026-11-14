@@ -108,7 +108,7 @@ try:
     # env vars (install_deps passes os.environ through).
     mkproj("af19-b", "import texttable\n", "texttable==1.7.3\n")
     os.environ["PIP_INDEX_URL"] = "http://127.0.0.1:9/simple"
-    os.environ["PIP_RETRIES"] = "0"
+    os.environ["PIP_RETRIES"] = "1"
     os.environ["PIP_TIMEOUT"] = "1"
     ins = runner.install_deps("af19-b", timeout=180)
     for _k in ("PIP_INDEX_URL", "PIP_RETRIES", "PIP_TIMEOUT"):
@@ -207,7 +207,7 @@ try:
     # AF-20 fix: same dead-index offline forcing as T2 (the pipeline's
     # deps stage runs in THIS process → env passes through to pip).
     os.environ["PIP_INDEX_URL"] = "http://127.0.0.1:9/simple"
-    os.environ["PIP_RETRIES"] = "0"
+    os.environ["PIP_RETRIES"] = "1"
     os.environ["PIP_TIMEOUT"] = "1"
     p.execute(c7, "w1")
     for _k in ("PIP_INDEX_URL", "PIP_RETRIES", "PIP_TIMEOUT"):
