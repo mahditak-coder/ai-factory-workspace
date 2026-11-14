@@ -23,6 +23,7 @@ Hosting model per kind:
 """
 
 import ast
+import hashlib
 import json
 import os
 import re
@@ -135,14 +136,16 @@ def detect_technology(d: Path, type_id: str) -> dict:
     if (d / "package.json").is_file() and not (d / "server.py").is_file():
         return {"kind": "node-server", "hosting": "standalone",
                 "runtime": "Node.js 18+", "entry": entry or "index.js",
-                "deps": _node_deps(d), "env": _py_env_names(d) or ["PORT"]}
+                "deps": _node_deps(d), "deps_spec": _node_specs(d),
+                "env": _py_env_names(d) or ["PORT"]}
     if type_id in PY_TYPES:
         deps = sorted(set(_py_deps(d)) | set(_requirements_deps(d)))
         return {"kind": "python-server", "hosting": "standalone",
                 "runtime": "Python 3.8+", "entry": entry, "deps": deps,
+                "deps_spec": _requirements_specs(d),
                 "env": _py_env_names(d) or ["PORT"]}
     tech = {"kind": "static-web", "hosting": "static", "runtime": None,
-            "entry": entry, "deps": [], "env": []}
+            "entry": entry, "deps": [], "deps_spec": [], "env": []}
     if type_id == "pwa":
         tech["pwa"] = {"manifest": (d / "manifest.json").is_file(),
                        "service_worker": (d / "sw.js").is_file()}
@@ -265,6 +268,66 @@ def _release_allowed(f: Path, project_dir: Path, rel: str) -> bool:
     return True
 
 
+def _requirements_specs(d: Path) -> list:
+    """وابستگی‌های پایتون با نسخهٔ ثبت‌شده (خط requirements.txt عیناً)."""
+    req = d / "requirements.txt"
+    if not req.is_file():
+        return []
+    specs = []
+    for line in req.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = line.strip()
+        if not line or line.startswith(("#", "//")):
+            continue
+        if re.match(r"^[A-Za-z0-9_.\-]+([<>=!~].*)?$", line):
+            specs.append(line)
+    return sorted(set(specs))
+
+
+def _node_specs(d: Path) -> list:
+    """وابستگی‌های Node با نسخه (name@spec از package.json)."""
+    pkg = d / "package.json"
+    if not pkg.is_file():
+        return []
+    try:
+        deps = json.loads(pkg.read_text(encoding="utf-8")).get("dependencies") or {}
+    except (OSError, ValueError):
+        return []
+    return sorted("%s@%s" % (k, v) for k, v in deps.items())
+
+
+# quality — اعلام صادقانهٔ وضعیت آزمون‌ها در هر بسته (P11: آزمون‌شده/نشده)
+_QUALITY_UNTESTED = {
+    "webpage": ["رفتار JS درون مرورگر (تعامل کاربر) — نیازمند مرورگر"],
+    "webapp": ["رفتار JS درون مرورگر (تعامل کاربر) — نیازمند مرورگر"],
+    "webtool": ["رفتار JS درون مرورگر (تعامل کاربر) — نیازمند مرورگر"],
+    "dashboard": ["رفتار JS درون مرورگر (نمودار زنده) — نیازمند مرورگر"],
+    "shop": ["رفتار JS درون مرورگر (سبد خرید) — نیازمند مرورگر"],
+    "pwa": ["رفتار JS درون مرورگر", "نصب‌پذیری و اجرای آفلاین در مرورگر واقعی"],
+    "api": ["بار بالا/تزریق خارج از آزمون‌های کارخانه"],
+    "ai-tool": ["عملکرد مدل واقعی — نیازمند API واقعی"],
+    "fullstack": ["بار بالا/تزریق خارج از آزمون‌های کارخانه"],
+    "fullstack-python": ["بار بالا/تزریق خارج از آزمون‌های کارخانه"],
+}
+
+
+def _quality_block(type_id: str) -> dict:
+    untested = list(_QUALITY_UNTESTED.get(type_id, []))
+    if type_id in STATIC_TYPES:
+        cover = "قرارداد ساختاری (typetests) روی بوت واقعی — در چرخهٔ کارخانه"
+    else:
+        cover = ("آزمون‌های خود محصول (unittest) + قرارداد رفتاری (typetests) "
+                 "روی بوت واقعی — در چرخهٔ کارخانه")
+    return {
+        "tested_at_packaging": False,
+        "covered_by_factory_cycle": cover,
+        "untested": untested,
+        "how_to_test": ("POST /api/factory/testrun {\"project\": …} — "
+                        "گیت واقعی P6-1 (testrun_combined)"),
+        "note": ("بسته‌بندی پروژه را تغییر نمی‌دهد؛ آزمون رفتاری از طریق "
+                 "چرخهٔ کارخانه (orchestrator/testrun) اجرا می‌شود"),
+    }
+
+
 def build_release(project: str) -> dict:
     d = paths.project_dir(project)
     meta = json.loads((d / "meta.json").read_text(encoding="utf-8"))
@@ -302,7 +365,9 @@ def build_release(project: str) -> dict:
                                 else ("python3 %s" % tech["entry"] if tech.get("entry")
                                       else "—")),
                     "port_env": tech.get("env") or []},
+            "files": files,
             "file_count": len(files),
+            "quality": _quality_block(type_id),
         }
         (stage / "release.json").write_text(
             json.dumps(rmeta, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -312,6 +377,15 @@ def build_release(project: str) -> dict:
         (stage / "run.sh").write_text(_run_sh(tech), encoding="utf-8")
         os.chmod(stage / "run.sh", 0o755)
         (stage / "run.bat").write_text(_run_bat(tech), encoding="utf-8")
+        # P11 — manifest SHA256 هر فایل بسته (پس از همه؛ خودش هش نمی‌شود)
+        manifest_lines = []
+        for f in sorted(stage.rglob("*")):
+            if f.is_file():
+                rel = f.relative_to(stage).as_posix()
+                h = hashlib.sha256(f.read_bytes()).hexdigest()
+                manifest_lines.append("%s  %s" % (h, rel))
+        (stage / "MANIFEST.sha256").write_text(
+            "\n".join(manifest_lines) + "\n", encoding="utf-8")
 
         out = config.EXPORTS_DIR / ("%s-release-%s.zip" % (project, stamp))
         out.parent.mkdir(parents=True, exist_ok=True)
@@ -386,5 +460,41 @@ def verify_release(zip_path: Path, project: str) -> dict:
         if tech.get("kind") == "python-server":
             checks["server_py"] = has("server.py") or has("main.py")
         checks["files_present"] = len(rel_names) > 2
+
+    # P11 — manifest SHA256: هر فایل بسته با هش ثبت‌شده مقایسه می‌شود؛
+    # فایل تغییر/حذف/اضافه = خرابی بسته. بسته‌های قدیمی (پیش از P11) بدون
+    # manifest ساختاری سالم محسوب می‌شوند (سازگاری عقب) و در نتیجه ثبت می‌شود.
+    manifest = {}
+    manifest_present = (top + "MANIFEST.sha256") in names
+    mproblems = []
+    if manifest_present:
+        try:
+            with zipfile.ZipFile(zip_path) as zfm:
+                for line in zfm.read(top + "MANIFEST.sha256").decode(
+                        "utf-8").splitlines():
+                    line = line.strip()
+                    if not line:
+                        continue
+                    h, _, fn = line.partition("  ")
+                    if len(h) != 64 or not fn:
+                        mproblems.append("manifest-line-bad: " + line[:60])
+                        continue
+                    manifest[fn] = h.lower()
+                if manifest:
+                    zset = set(rel_names) - {"MANIFEST.sha256"}
+                    for fn, h in sorted(manifest.items()):
+                        if fn not in zset:
+                            mproblems.append("manifest-file-missing: " + fn)
+                            continue
+                        if hashlib.sha256(zfm.read(top + fn)).hexdigest() != h:
+                            mproblems.append("manifest-hash-mismatch: " + fn)
+                    for extra in sorted(zset - set(manifest)):
+                        mproblems.append("manifest-extra-file: " + extra)
+        except (ValueError, OSError) as exc:
+            mproblems.append("manifest-unreadable: %s" % exc)
+        checks["release_manifest"] = bool(manifest) and not mproblems
     return {"ok": not problems and all(checks.values()),
-            "checks": checks, "problems": problems}
+            "checks": checks, "problems": problems,
+            "manifest": {"present": manifest_present,
+                         "entries": len(manifest),
+                         "problems": mproblems}}
