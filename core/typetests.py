@@ -354,20 +354,33 @@ class _FullstackClient:
     """AF-07 — cookie/CSRF-aware client for fullstack products. The contract
     it tests is read from the REAL generated code (core/fullstack_template):
     af_session cookie, af_csrf double-submit, 401 unauthenticated,
-    403 non-admin, owner-isolated customers CRUD."""
+    403 non-admin, owner-isolated customers CRUD.
+    AF-21 — template-free products DECLARE their own API surface in
+    api-contract.json; the client then honours the declared CSRF mechanism
+    (cookie name, or token from the /api/csrf JSON body) instead of the
+    template's."""
 
-    def __init__(self, base: str):
+    def __init__(self, base: str, csrf: dict | None = None):
         self.base = base
         self.jar: dict = {}
-        self.call("GET", "/api/csrf")          # absorb af_csrf cookie
+        c = csrf or {}
+        self.csrf_cookie = c.get("cookie", "af_csrf")
+        self.csrf_header = c.get("header") or "X-CSRF-Token"
+        self.csrf_token = None
+        if c.get("token_key"):
+            code, body = self.call("GET", c.get("endpoint") or "/api/csrf")
+            self.csrf_token = (body or {}).get(c["token_key"])
+        else:
+            self.call("GET", "/api/csrf")          # absorb af_csrf cookie
 
     def call(self, method: str, path: str, body=None) -> tuple[int, dict]:
         headers = {}
         if body is not None:
             headers["Content-Type"] = "application/json"
-        token = self.jar.get("af_csrf")
+        token = (self.csrf_token if self.csrf_token is not None
+                 else self.jar.get(self.csrf_cookie))
         if token and method != "GET":
-            headers["X-CSRF-Token"] = token
+            headers[self.csrf_header] = token
         if self.jar:
             headers["Cookie"] = "; ".join(f"{k}={v}" for k, v in self.jar.items())
         data = json.dumps(body).encode("utf-8") if body is not None else None
@@ -393,7 +406,26 @@ class _FullstackClient:
             return code, {}
 
 
-def check_fullstack(base: str, errors: list, tag: str) -> None:
+_API_CONTRACT_FILE = "api-contract.json"
+
+
+def _api_contract(d) -> dict:
+    """AF-21 — a template-free fullstack product DECLARES its own API
+    surface (api-contract.json, written by the model during generation).
+    Template products have no manifest → the template contract (the
+    historical, regression-proven shape) stays the default."""
+    f = d / _API_CONTRACT_FILE
+    if not f.is_file():
+        return {}
+    try:
+        m = json.loads(f.read_text(encoding="utf-8", errors="replace"))
+        return m if isinstance(m, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def check_fullstack(base: str, errors: list, tag: str,
+                    contract: dict | None = None) -> None:
     """AF-07 — real behavioural contract for fullstack products, exercised
     over live HTTP against the running product:
       * unauthenticated access refused (401) on user/admin resources
@@ -402,96 +434,129 @@ def check_fullstack(base: str, errors: list, tag: str) -> None:
       * admin/user separation (user on admin endpoint → 403)
       * real CRUD (create/list/update/read-back/delete/verify-gone)
       * per-user data isolation (another user never sees the record)
-    Endpoint/semantics source: core/fullstack_template/app/{api,auth}.py."""
+    AF-21 — the API SURFACE (endpoint paths, response item/list keys,
+    status codes, update verb, CSRF mechanism) comes from the product's
+    own declared api-contract.json when present; the default is the
+    template's shape (regression-proven). The BEHAVIOURAL requirements
+    (401/403 enforcement, admin separation, isolation, validation,
+    real CRUD) are enforced regardless — an independent design must
+    satisfy the same behaviour, not copy the template's URLs."""
+    contract = contract or {}
+    ep = contract.get("endpoints") or {}
+    stc = contract.get("status") or {}
+    ent = contract.get("entity") or {}
+    REG = ep.get("register") or "/api/auth/register"
+    LOGIN = ep.get("login") or "/api/auth/login"
+    ME = ep.get("me") or "/api/me"
+    ADM = ep.get("admin_users") or "/api/admin/users"
+    E = ent.get("path") or "/api/customers"
+    LISTK = ent.get("list_key") or "customers"
+    ITEMK = ent.get("item_key") or "customer"
+    IDK = ent.get("id_key") or "id"
+    SAMPLE = ent.get("sample") or {"name": "آزمون AF07", "phone": "021-0000"}
+    UPD_M = ent.get("update_method") or "POST"
+    # AF-21: the template routes updates as POST …/update; RESTful
+    # products (PUT/DELETE on the resource) have no suffix. Only default
+    # to the template's verb-suffix for the template's own verb.
+    UPD_SFX = ent.get("update_path_suffix",
+                      "/update" if UPD_M == "POST" else "")
+    UPD_BODY = ent.get("update_body") or {"name": "آزمون AF07 نوین",
+                                          "phone": "021-1111"}
+    INVALID = ent.get("invalid_body") or {"name": "شرکت", "phone": "بدون-شکل!!"}
+    REG_CODE = stc.get("register", 201)
+    ME_ANON = stc.get("me_anon", 401)
+    CREATE_CODE = stc.get("create", 201)
+    DEL_CODE = stc.get("delete", 200)
+    UPD_FIELD = next(iter(UPD_BODY), None)
+
     def err(kind: str, message: str) -> None:
         errors.append({"file": "server.py", "kind": kind, "message": message})
 
-    u_admin = f"afq-admin-{tag}"
-    u_user = f"afq-user-{tag}"
-    u_third = f"afq-third-{tag}"
-    c_admin, c_user, c_other = (_FullstackClient(base) for _ in range(3))
+    u_admin = f"afqadmin{tag}"
+    u_user = f"afquser{tag}"
+    u_third = f"afqthird{tag}"
+    csrf_cfg = contract.get("csrf") or {}
+    c_admin, c_user, c_other = (_FullstackClient(base, csrf_cfg)
+                                for _ in range(3))
 
     # ۱) بدون احراز — منابع محافظت‌شده باید 401 بدهند (contract: _OK_AUTH)
-    code, _ = c_admin.call("GET", "/api/me")
+    code, _ = c_admin.call("GET", ME)
+    if code != ME_ANON:
+        err("fs-auth-required", f"GET {ME} بدون احراز → {code}؛ {ME_ANON} لازم است")
+    code, _ = c_admin.call("GET", E)
     if code != 401:
-        err("fs-auth-required", f"GET /api/me بدون احراز → {code}؛ 401 لازم است")
-    code, _ = c_admin.call("GET", "/api/customers")
+        err("fs-auth-required", f"GET {E} بدون احراز → {code}؛ 401 لازم است")
+    code, _ = c_admin.call("GET", ADM)
     if code != 401:
-        err("fs-auth-required", f"GET /api/customers بدون احراز → {code}؛ 401 لازم است")
-    code, _ = c_admin.call("GET", "/api/admin/users")
-    if code != 401:
-        err("fs-admin-anon", f"GET /api/admin/users بدون احراز → {code}؛ 401 لازم است")
+        err("fs-admin-anon", f"GET {ADM} بدون احراز → {code}؛ 401 لازم است")
 
     # ۲) ثبت‌نام — اولین کاربر db تازه مدیر است (contract: auth.register)
-    code, d = c_admin.call("POST", "/api/auth/register",
+    code, d = c_admin.call("POST", REG,
                            {"username": u_admin, "password": "afq-Pass-1"})
     role1 = ((d or {}).get("user") or {}).get("role")
-    if code != 201 or not role1:
-        err("fs-register", f"register → {code}؛ 201 و role لازم است")
+    if code != REG_CODE or not role1:
+        err("fs-register", f"register {REG} → {code}؛ {REG_CODE} و role لازم است")
     is_admin = role1 == "admin"
 
     # ۳) ورود معتبر / نامعتبر
-    code, _ = c_admin.call("POST", "/api/auth/login",
+    code, _ = c_admin.call("POST", LOGIN,
                            {"username": u_admin, "password": "afq-WRONG-0"})
     if code != 401:
         err("fs-login-wrong", f"login با رمز اشتباه → {code}؛ 401 لازم است")
-    code, _ = c_admin.call("POST", "/api/auth/login",
+    code, _ = c_admin.call("POST", LOGIN,
                            {"username": u_admin, "password": "afq-Pass-1"})
     if code != 200:
         err("fs-login", f"login معتبر → {code}؛ 200 لازم است")
-    code, d = c_admin.call("GET", "/api/me")
+    code, d = c_admin.call("GET", ME)
     if code != 200 or ((d or {}).get("user") or {}).get("username") != u_admin:
-        err("fs-me", f"GET /api/me پس از ورود → {code}")
+        err("fs-me", f"GET {ME} پس از ورود → {code}")
 
     # ۴) تفکیک مدیر/کاربر عادی
-    code, d = c_user.call("POST", "/api/auth/register",
+    code, d = c_user.call("POST", REG,
                           {"username": u_user, "password": "afq-Pass-2"})
     role2 = ((d or {}).get("user") or {}).get("role")
     if is_admin and role2 != "user":
         err("fs-roles", f"کاربر دوم باید role=user باشد؛ {role2}")
-    code, _ = c_user.call("GET", "/api/admin/users")
+    code, _ = c_user.call("GET", ADM)
     if code != 403:
-        err("fs-admin-user", f"کاربر عادی روی admin/users → {code}؛ 403 لازم است")
+        err("fs-admin-user", f"کاربر عادی روی {ADM} → {code}؛ 403 لازم است")
     if is_admin:
-        code, d = c_admin.call("GET", "/api/admin/users")
+        code, d = c_admin.call("GET", ADM)
         if code != 200 or not (d or {}).get("users"):
-            err("fs-admin-ok", f"مدیر روی admin/users → {code}؛ 200 لازم است")
+            err("fs-admin-ok", f"مدیر روی {ADM} → {code}؛ 200 لازم است")
 
     # ۵) CRUD واقعی + جداسازی دادهٔ کاربران
-    code, d = c_user.call("POST", "/api/customers",
-                          {"name": "آزمون AF07", "phone": "021-0000"})
-    row = (d or {}).get("customer") or {}
-    cid = row.get("id")
-    if code != 201 or not cid:
-        err("fs-crud-create", f"POST /api/customers → {code}؛ 201 لازم است")
+    code, d = c_user.call("POST", E, SAMPLE)
+    row = (d or {}).get(ITEMK) or {}
+    cid = row.get(IDK)
+    if code != CREATE_CODE or not cid:
+        err("fs-crud-create", f"POST {E} → {code}؛ {CREATE_CODE} لازم است")
         return
-    code, d = c_user.call("GET", "/api/customers")
-    if not any(x.get("id") == cid for x in (d or {}).get("customers", [])):
+    code, d = c_user.call("GET", E)
+    if not any(x.get(IDK) == cid for x in (d or {}).get(LISTK, [])):
         err("fs-crud-list", "آیتم تازه‌ساخته در لیست صاحبش نیست")
     # جداسازی: کاربر دیگر نباید رکورد این کاربر را ببیند
-    c_other.call("POST", "/api/auth/register",
+    c_other.call("POST", REG,
                  {"username": u_third, "password": "afq-Pass-3"})
-    code, d = c_other.call("GET", "/api/customers")
-    if code != 200 or any(x.get("id") == cid
-                          for x in (d or {}).get("customers", [])):
+    code, d = c_other.call("GET", E)
+    if code != 200 or any(x.get(IDK) == cid
+                          for x in (d or {}).get(LISTK, [])):
         err("fs-isolation", "رکورد کاربر نزد کاربر دیگر دیده شد — جداسازی نقض شد")
-    code, _ = c_user.call("POST", f"/api/customers/{cid}/update",
-                          {"name": "آزمون AF07 نوین", "phone": "021-1111"})
+    code, _ = c_user.call(UPD_M, f"{E}/{cid}{UPD_SFX}", UPD_BODY)
     if code != 200:
         err("fs-crud-update", f"update → {code}؛ 200 لازم است")
-    code, d = c_user.call("GET", "/api/customers")
-    got = [x for x in (d or {}).get("customers", []) if x.get("id") == cid]
-    if not got or got[0].get("name") != "آزمون AF07 نوین":
+    code, d = c_user.call("GET", E)
+    got = [x for x in (d or {}).get(LISTK, []) if x.get(IDK) == cid]
+    if not got or got[0].get(UPD_FIELD) != UPD_BODY[UPD_FIELD]:
         err("fs-crud-readback", "مقدار به‌روزشده خوانده نشد")
-    code, _ = c_user.call("POST", "/api/customers",
-                          {"name": "شرکت", "phone": "بدون-شکل!!"})
+    code, _ = c_user.call("POST", E, INVALID)
     if code != 400:
         err("fs-validation", f"ورودی نامعتبر → {code}؛ 400 لازم است")
-    code, _ = c_user.call("DELETE", f"/api/customers/{cid}", {})
-    if code != 200:
-        err("fs-crud-delete", f"DELETE → {code}؛ 200 لازم است")
-    code, d = c_user.call("GET", "/api/customers")
-    if any(x.get("id") == cid for x in (d or {}).get("customers", [])):
+    code, _ = c_user.call("DELETE", f"{E}/{cid}", {})
+    if code != DEL_CODE:
+        err("fs-crud-delete", f"DELETE → {code}؛ {DEL_CODE} لازم است")
+    code, d = c_user.call("GET", E)
+    if any(x.get(IDK) == cid for x in (d or {}).get(LISTK, [])):
         err("fs-crud-delete-verify", "رکورد پس از حذف هنوز هست")
 
 
@@ -701,7 +766,12 @@ def run(project: str, timeout_boot: float = BOOT_WAIT_S) -> dict:
                                        "message": "پاسخ /api/csrf باید JSON "
                                                   "با \"ok\": true باشد"})
                     else:
-                        check_fullstack(base, errors, time.strftime("%H%M%S"))
+                        # AF-21: template-free products declare their own
+                        # API surface (api-contract.json) — the contract
+                        # drives the DECLARED surface, behaviour stays.
+                        check_fullstack(base, errors,
+                                        str(int(time.time())),
+                                        contract=_api_contract(d))
             else:
                 probe_service(port, errors,
                               need_ai_html=(kind_meta == "ai-tool"))

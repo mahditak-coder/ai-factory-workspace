@@ -472,6 +472,21 @@ def generate(project: str, goal: str, include_plan: str | None = None,
     instruction += TYPE_REQUIREMENTS.get(ptype, "")
     if ptype in ("fullstack", "fullstack-python"):
         instruction += FS_REQUIREMENT
+    if ptype == "fullstack":
+        # AF-21 — template-free build: the product must DECLARE its own API
+        # surface so the behavioural contract (typetests) can drive the
+        # product's real design instead of the template's shape.
+        instruction += ("\nالزام نهایی (محصول بدون قالب): فایل api-contract.json "
+                        "در ریشهٔ پروژه بنویس که سطح واقعی API محصولت را اعلام کند: "
+                        '{"csrf": {"endpoint": "/api/csrf", "token_key": "csrf_token", '
+                        '"header": "X-CSRF-Token"}, "endpoints": {"register": "...", '
+                        '"login": "...", "me": "...", "admin_users": "..."}, '
+                        '"status": {"register": 200, "me_anon": 200, "create": 201, '
+                        '"delete": 200}, "entity": {"path": "/api/...", '
+                        '"list_key": "...", "item_key": "...", "id_key": "id", '
+                        '"sample": {...}, "update_method": "PUT", "update_body": {...}, '
+                        '"invalid_body": {...}}} — با مقادیر واقعی کد خودت؛ تست رفتاری '
+                        'کیفیت همین اعلام را روی سرور واقعی اجرا می‌کند.\n')
     elif ptype in ("webpage", "shop", "dashboard", "webtool", "webapp"):
         instruction += "\nالزام نهایی این درخواست: وجود index.html اجراپذیر در ریشه پروژه الزامی است."
     resp = prompt(project, sid, instruction, model=model, agent=agent)
