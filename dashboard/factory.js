@@ -142,7 +142,7 @@ $("#btnDelete").onclick = async () => {
 async function refreshProjectSelects() {
   const { projects } = await api("/api/factory/projects");
   const names = projects.map((p) => p.name);
-  for (const sel of ["#plProj", "#flProj", "#rnProj", "#ckProj", "#exProj", "#anProj"]) {
+  for (const sel of ["#plProj", "#plpProj", "#flProj", "#rnProj", "#ckProj", "#exProj", "#anProj"]) {
     const el = $(sel);
     if (!el) continue;
     const cur = el.value || currentProject();
@@ -163,7 +163,7 @@ function refreshProjectDependent() {
  * /api/agents (ساختار واقعی Factory)؛ گزینهٔ خالی «بدون عامل» = رفتار قبلی.
  * هیچ عامل پیش‌فرضی اختراع نمی‌شود. */
 async function loadAgentSelects() {
-  const sels = ["#plAgent", "#ckAgent"];
+  const sels = ["#plAgent", "#plpAgent", "#ckAgent"];
   let agents = [];
   try { agents = (await api("/api/agents")).agents.filter((a) => a.enabled); }
   catch { return; /* selects stay with their single default option */ }
@@ -177,6 +177,83 @@ async function loadAgentSelects() {
   }
 }
 loadAgentSelects();
+
+/* ---------------- AF-18: integrated request→delivery pipeline -------------- */
+const PLP_BADGE = {
+  queued: ["در صف", "b-wait"], running: ["در اجرا", "b-warn"],
+  awaiting_approval: ["در انتظار تأیید شما", "b-warn"],
+  approved: ["تأییدشده — در اجرا", "b-warn"],
+  delivered: ["تحویل شد ✅", "b-ok"], failed: ["شکست", "b-bad"],
+  rejected: ["رد شد", "b-bad"],
+};
+async function loadPipelines() {
+  try {
+    const { pipelines } = await api("/api/pipeline");
+    const el = $("#plpList");
+    if (!pipelines.length) {
+      el.innerHTML = `<span class="muted">خط لوله‌ای ثبت نشده است.</span>`;
+      return;
+    }
+    el.innerHTML = pipelines.map((p) => {
+      const [label, cls] = PLP_BADGE[p.state] || [p.state, "b-wait"];
+      const stage = STAGE_LABEL[p.stage] || p.stage;
+      const r = p.result || {};
+      const extra = p.state === "delivered"
+        ? ` — بسته: <code>${esc((r.zip || "").split("/").pop())}</code> · تحویل: <code>${esc((r.delivery_dir || "").split("/").slice(-2).join("/"))}</code>`
+        : (p.state === "failed" ? ` — ${esc((p.error || "").slice(0, 140))}` : "");
+      const gate = p.state === "awaiting_approval"
+        ? ` <button class="btn small" data-plpa="${esc(p.id)}">✅ تأیید برنامه</button>
+            <button class="btn small danger" data-plpr="${esc(p.id)}">✖ رد</button>` : "";
+      return `<div class="row" style="gap:.5rem;align-items:center;border-top:1px solid var(--line,#333);padding:.4rem 0">
+        <span class="badge ${cls}">${label}</span>
+        <b>${esc(p.project)}</b> <span class="muted">مرحله: ${esc(stage)}</span>${extra}
+        ${gate}
+      </div>`;
+    }).join("");
+    el.querySelectorAll("[data-plpa]").forEach((b) =>
+      b.addEventListener("click", () => plpApprove(b.dataset.plpa, true)));
+    el.querySelectorAll("[data-plpr]").forEach((b) =>
+      b.addEventListener("click", () => plpApprove(b.dataset.plpr, false)));
+  } catch (e) {
+    $("#plpList").innerHTML = `<span class="muted">خطا: ${esc(e.message)}</span>`;
+  }
+}
+const STAGE_LABEL = {
+  plan: "برنامه", generate: "تولید", test: "آزمون", fix: "اصلاح",
+  quality: "کیفیت", release: "انتشار", deliver: "تحویل مستقل",
+};
+async function plpApprove(pid, ok) {
+  try {
+    await api("/api/pipeline/approve", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: pid, ok }),
+    });
+    msg("#plpMsg", ok ? "برنامه تأیید شد — خط لوله ادامه می‌یابد" : "برنامه رد شد — خط لوله بسته شد", ok ? "ok" : "warn");
+  } catch (e) {
+    msg("#plpMsg", "گیت ناموفق: " + e.message, "err");
+  }
+  loadPipelines();
+}
+$("#fPipeline").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const project = $("#plpProj").value;
+  const goal = $("#plpGoal").value.trim();
+  if (!project || !goal) return msg("#plpMsg", "پروژه و درخواست را کامل کنید", "err");
+  msg("#plpMsg", "ثبت خط لوله…", "warn");
+  try {
+    const r = await api("/api/pipeline/create", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ project, goal,
+                             agent: $("#plpAgent").value }),
+    });
+    msg("#plpMsg", `خط لوله ${r.pipeline.id.slice(0, 16)}… ثبت شد — برنامه‌ریزی در صف اجرا`, "ok");
+    $("#plpGoal").value = "";
+    loadPipelines();
+  } catch (e) {
+    msg("#plpMsg", "ثبت ناموفق: " + e.message, "err");
+  }
+});
+loadPipelines();
 
 $("#btnPlan").addEventListener("click", async () => {
   const project = $("#plProj").value;

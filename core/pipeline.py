@@ -1,0 +1,511 @@
+"""AF-18 — integrated request→delivery pipeline (orchestration ONLY).
+
+Design rules (built ON the existing proven parts — nothing rebuilt):
+  * the EXISTING task queue (tasks.json) carries pipeline work as a new
+    task kind ("pipeline"); the EXISTING orchestrator worker executes it;
+  * stages call the EXISTING modules: factory.plan/generate,
+    factory.testrun_combined, autofix.run (quality+fix+post-test+rollback),
+    release.build_release — plus ONE genuinely missing capability:
+    independent delivery validation (extract outside projects/, boot the
+    bundle via its own run.sh, probe health, stop);
+  * stage transitions persist to ``data/pipelines.json`` (0600, atomic,
+    same durability pattern as tasks.json) — a restarted worker resumes at
+    the recorded stage and NEVER repeats a completed stage;
+  * human gates are REAL: after planning the pipeline holds (task hold)
+    until /api/pipeline/approve; rejection is terminal and honest;
+  * every failure stops the pipeline with the REAL reason — no stage is
+    ever reported green without its gate passing.
+"""
+
+import json
+import logging
+import os
+import secrets
+import shutil
+import socket
+import subprocess
+import threading
+import time
+import zipfile
+from datetime import datetime
+from pathlib import Path
+
+import core.config as config
+from core import paths, requestcheck, tasks as tasksmod
+
+log = logging.getLogger("ai-factory.pipeline")
+
+_lock = threading.RLock()
+_STORE = config.PROJECT_ROOT / "data" / "pipelines.json"
+
+WAIT_S = 480          # model turn ceiling (same as orchestrator TASK_TIMEOUT_S)
+FIX_MAX = 2           # fix cycles (same as orchestrator acceptance budget)
+HISTORY_MAX = 100     # per-pipeline bounded event log (oldest evict)
+
+STAGES = ("plan", "generate", "test", "quality", "release", "deliver")
+# types the pipeline may carry end-to-end; android has its own build engine
+SUPPORTED_TYPES = set(config.PROJECT_TYPE_SPECS) - {"android"}
+
+
+class PipelineError(Exception):
+    def __init__(self, status: int, message: str, result: dict | None = None):
+        super().__init__(message)
+        self.status = status
+        self.message = message
+        self.result = result
+
+
+def _now() -> float:
+    return time.time()
+
+
+def _iso(ts: float | None) -> str | None:
+    if not ts:
+        return None
+    return datetime.fromtimestamp(ts).isoformat(timespec="seconds")
+
+
+def _load() -> list[dict]:
+    try:
+        data = json.loads(_STORE.read_text(encoding="utf-8"))
+        return data if isinstance(data, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def _save(recs: list[dict]) -> None:
+    _STORE.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        _STORE.parent.chmod(0o700)
+    except OSError:
+        pass
+    tmp = _STORE.with_name(_STORE.name + ".tmp")
+    tmp.write_text(json.dumps(recs, ensure_ascii=False, indent=1),
+                   encoding="utf-8")
+    try:
+        os.chmod(tmp, 0o600)
+    except OSError:
+        pass
+    tmp.replace(_STORE)
+
+
+def _get(recs: list[dict], pid: str) -> dict | None:
+    return next((r for r in recs if r.get("id") == pid), None)
+
+
+def _persist(rec: dict) -> dict:
+    with _lock:
+        recs = _load()
+        cur = _get(recs, rec["id"])
+        if cur is not None:
+            recs[recs.index(cur)] = rec
+        else:
+            recs.insert(0, rec)
+        _save(recs)
+    return dict(rec)
+
+
+def get(pid: str) -> dict:
+    with _lock:
+        r = _get(_load(), pid)
+    if not r:
+        raise PipelineError(404, "خط لوله یافت نشد: " + pid)
+    return dict(r)
+
+
+def list_pipelines(state: str | None = None) -> list[dict]:
+    with _lock:
+        recs = _load()
+    if state:
+        recs = [r for r in recs if r.get("state") == state]
+    recs.sort(key=lambda r: r.get("created") or 0, reverse=True)
+    return recs
+
+
+def _ev(rec: dict, note: str) -> None:
+    h = list(rec.get("history") or [])
+    h.insert(0, {"ts": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                 "stage": rec.get("stage"), "state": rec.get("state"),
+                 "note": str(note)[:220]})
+    rec["history"] = h[:HISTORY_MAX]
+
+
+def _view(rec: dict) -> dict:
+    v = dict(rec)
+    v["created"] = _iso(rec.get("created"))
+    v["updated"] = _iso(rec.get("updated"))
+    return v
+
+
+# ------------------------------------------------------------------ create ----
+
+def create(project: str, goal: str, agent: str = "builder") -> dict:
+    """Register ONE productization request. Real gates BEFORE any model
+    turn: existing project, supported type, dangerous-request gate — the
+    same security machinery the orchestrator uses."""
+    goal = str(goal or "").strip()
+    if not goal:
+        raise PipelineError(400, "درخواست خالی است")
+    d = paths.project_dir(project)                    # validates the name
+    ptype = ""
+    try:
+        ptype = str((json.loads((d / "meta.json").read_text(
+            encoding="utf-8")) or {}).get("type") or "")
+    except (OSError, ValueError):
+        ptype = ""
+    if ptype not in SUPPORTED_TYPES:
+        raise PipelineError(400,
+            "خط لوله برای نوع «%s» پشتیبانی نمی‌شود (اندروید موتور ساخت "
+            "خودش را دارد)" % (ptype or "?"))
+    rc = requestcheck.analyze(goal)
+    if not rc["allowed"]:
+        raise PipelineError(400, "درخواست خطرناک رد شد: " + rc["note"])
+    pid = "pl-%s-%s" % (datetime.now().strftime("%H%M%S"),
+                        secrets.token_hex(2))
+    rec = {
+        "id": pid, "project": project, "goal": goal[:4000],
+        "agent": str(agent or "builder"), "type": ptype,
+        "state": "queued", "stage": "plan", "done": {},
+        "plan_text": None, "fix_cycles": 0, "turns": 0,
+        "error": None, "result": None, "task_id": None,
+        "history": [], "created": _now(), "updated": _now(),
+    }
+    try:
+        task = tasksmod.add_task(project, goal, agent=agent,
+                                 max_attempts=3, kind="pipeline",
+                                 meta={"pipeline_id": pid})
+    except tasksmod.TaskError as exc:
+        raise PipelineError(exc.status, exc.message)
+    rec["task_id"] = task["id"]
+    _ev(rec, "خط لوله ایجاد شد (گیت امنیتی درخواست: عبور)")
+    _persist(rec)
+    from core import factory
+    factory.append_history(project, "pipeline-created",
+                           "id=%s goal=%s" % (pid, goal[:120]))
+    log.info("pipeline %s created for %s (%s)", pid, project, ptype)
+    return _view(rec)
+
+
+# ------------------------------------------------------------------ gates -----
+
+def approve(pid: str, ok: bool) -> dict:
+    """The REAL plan gate: True resumes the pipeline (clears the task
+    hold); False rejects it terminally — no generation happens."""
+    with _lock:
+        recs = _load()
+        rec = _get(recs, pid)
+        if not rec:
+            raise PipelineError(404, "خط لوله یافت نشد: " + pid)
+        if rec["state"] != "awaiting_approval":
+            raise PipelineError(409,
+                "خط لوله در گیت تأیید نیست (وضعیت: %s)" % rec["state"])
+        if ok:
+            rec["state"] = "approved"
+            rec["stage"] = "generate"
+            _ev(rec, "برنامه توسط کاربر تأیید شد — تولید آغاز می‌شود")
+            _save(recs)
+            tid = rec.get("task_id")
+            if tid:
+                try:
+                    tasksmod.set_hold(tid, None)
+                except tasksmod.TaskError:
+                    pass
+        else:
+            rec["state"] = "rejected"
+            rec["error"] = "برنامه توسط کاربر رد شد — تولید انجام نشد"
+            _ev(rec, "برنامه رد شد — خط لوله به‌صورت نهایی بسته شد")
+            _save(recs)
+            tid = rec.get("task_id")
+            if tid:
+                try:
+                    tasksmod.cancel_task(tid)
+                except tasksmod.TaskError:
+                    pass
+            from core import factory
+            factory.append_history(rec["project"], "pipeline-rejected", pid)
+    return _view(get(pid))
+
+
+# ---------------------------------------------------------------- execution ---
+
+def execute(task: dict, worker_id: str) -> None:
+    """Called by the orchestrator worker for kind="pipeline" tasks.
+    Defensive: an unexpected crash is recorded honestly on BOTH stores."""
+    tid = task["id"]
+    pid = ((task.get("meta") or {}).get("pipeline_id")) or ""
+    try:
+        p = get(pid)
+    except PipelineError:
+        tasksmod.fail_task(tid, "رکورد خط لوله برای این وظیفه یافت نشد",
+                           retry=False)
+        return
+    if p["state"] in ("delivered", "rejected"):
+        tasksmod.fail_task(tid, "خط لوله در وضعیت پایانی «%s» است — "
+                           "اجرای تکراری ممنوع" % p["state"], retry=False)
+        return
+    if p["state"] == "failed":
+        tasksmod.fail_task(tid, "خط لوله قبلاً شکست خورد: %s"
+                           % (p.get("error") or "")[:220], retry=False)
+        return
+    if p["state"] == "awaiting_approval":
+        # safety net: never burn a claim while the gate is closed
+        tasksmod.set_hold(tid, "approval")
+        tasksmod.release_task(tid, "در انتظار تأیید برنامه (نگه‌داشته)")
+        return
+    p = _persist(dict(p, state="running", updated=_now()))
+    _ev(p, "ادامهٔ اجرا در مرحلهٔ «%s»" % p["stage"])
+    _persist(p)
+    try:
+        _run_stages(p, tid)
+    except PipelineError as exc:
+        _fail(p, tid, exc.message, exc.result)
+    except Exception as exc:  # noqa: BLE001 — honest crash record
+        log.exception("pipeline %s crashed", pid)
+        _fail(p, tid, "خطای داخلی در مرحلهٔ «%s»: %s" % (p["stage"], exc))
+
+
+def _fail(p: dict, tid: str, message: str, result: dict | None = None) -> None:
+    p = dict(p, state="failed", error=str(message)[:600],
+             result=result, updated=_now())
+    _ev(p, "شکست صادقانه: " + message)
+    _persist(p)
+    try:
+        tasksmod.fail_task(tid, message, retry=False, result=result)
+    except tasksmod.TaskError:
+        pass
+    try:
+        from core import factory
+        factory.append_history(p["project"], "pipeline-failed",
+                               "%s: %s" % (p["id"], message[:150]))
+    except Exception:  # noqa: BLE001
+        pass
+    log.warning("pipeline %s FAILED: %s", p["id"], message[:200])
+
+
+def _set(p: dict, **kw) -> dict:
+    p = dict(p, **kw, updated=_now())
+    return _persist(p)
+
+
+def _done(p: dict, stage: str, summary: dict) -> dict:
+    done = dict(p.get("done") or {})
+    done[stage] = dict(summary, at=time.strftime("%Y-%m-%dT%H:%M:%S"))
+    _ev(p, "مرحلهٔ «%s» سبز شد" % stage)
+    return _set(p, done=done)
+
+
+def _run_stages(p: dict, tid: str) -> None:
+    from core import factory
+    project, agent = p["project"], (p.get("agent") or "").strip()
+
+    # ── 1) PLAN (real model turn) → HUMAN GATE ────────────────────────────
+    if "plan" not in p["done"]:
+        resp = factory.plan(project, p["goal"], agent=agent or None)
+        p = _set(p, turns=int(p.get("turns") or 0) + 1)
+        if not factory.wait_done(resp["session_id"], WAIT_S,
+                                 since_message_id=resp.get("message_id")):
+            raise PipelineError(500, "برنامه‌ریزی مدل به مهلت رسید یا ناموفق بود")
+        plan_text = factory.plan_text(project) or ""
+        if not plan_text.strip():
+            raise PipelineError(500, "برنامهٔ خالی از مدل — ادامهٔ شفاف ناممکن")
+        p = _set(p, plan_text=plan_text[:6000])
+        p = _done(p, "plan", {"session": resp["session_id"][-12:],
+                              "plan_chars": len(plan_text)})
+        # REAL gate: hold the task until a human approves the plan
+        p = _set(p, state="awaiting_approval")
+        _ev(p, "گیت تأیید برنامه: خط لوله متوقف شد (تأیید انسانی لازم)")
+        _persist(p)
+        try:
+            tasksmod.set_hold(tid, "approval")
+            tasksmod.release_task(tid, "در انتظار تأیید برنامه")
+        except tasksmod.TaskError as exc:
+            raise PipelineError(500, "توقف روی گیت ناموفق: %s" % exc.message)
+        return
+
+    # ── 2) GENERATE (real model turn; plan is the approved input) ─────────
+    if "generate" not in p["done"]:
+        resp = factory.generate(project, p["goal"],
+                                include_plan=p.get("plan_text"),
+                                agent=agent or None)
+        p = _set(p, turns=int(p.get("turns") or 0) + 1, stage="generate")
+        if not factory.wait_done(resp["session_id"], WAIT_S,
+                                 since_message_id=resp.get("message_id")):
+            raise PipelineError(500, "تولید مدل به مهلت رسید یا ناموفق بود")
+        p = _done(p, "generate", {"session": resp["session_id"][-12:]})
+
+    # ── 3) TEST (+ fix via the EXISTING autofix path, ≤ FIX_MAX) ─────────
+    # resume: a completed test stage is never re-run (no pointless repeat)
+    cycles = int(p.get("fix_cycles") or 0)
+    if "test" not in p["done"]:
+        p = _set(p, stage="test")
+        while True:
+            rep = factory.testrun_combined(project)
+            if rep.get("ran") and rep.get("ok"):
+                p = _done(p, "test", {"cycles": cycles})
+                break
+            if not rep.get("ran"):
+                raise PipelineError(422, "بدون پوشش تست — انتشار ممنوع: %s"
+                                    % (rep.get("note") or "")[:200],
+                                    result={"testrun": rep})
+            if cycles >= FIX_MAX:
+                raise PipelineError(422,
+                    "آزمون پس از %d دور اصلاح سرخ ماند — توقف صادقانه" % FIX_MAX,
+                    result={"testrun": rep, "cycles": cycles})
+            cycles += 1
+            p = _set(p, stage="fix", fix_cycles=cycles,
+                     turns=int(p.get("turns") or 0) + 1)
+            _ev(p, "دور اصلاح %d — سپردن به autofix موجود" % cycles)
+            from core import autofix
+            fx = autofix.run(project, agent=agent or None)
+            if fx.get("rolled_back"):
+                raise PipelineError(422,
+                    "اصلاح خودکار rollback شد (دور %d) — نیازمند بازبینی انسانی"
+                    % cycles, result={"autofix_note": (fx.get("note") or "")[:220]})
+
+    # ── 4) QUALITY GATE (existing AF-15 evaluation; definite errors block) ─
+    from core import quality as qualitymod
+    if "quality" not in p["done"]:
+        p = _set(p, stage="quality")
+        q = qualitymod.evaluate(project, boot=True)
+        if q.get("status") == "FAIL":
+            if cycles >= FIX_MAX:
+                raise PipelineError(422, "کیفیت پس از سقف اصلاح FAIL است — "
+                                    "نیازمند بازبینی انسانی", result={"quality": q})
+            cycles += 1
+            p = _set(p, stage="fix", fix_cycles=cycles,
+                     turns=int(p.get("turns") or 0) + 1)
+            from core import autofix
+            fx = autofix.run(project, agent=agent or None)
+            if fx.get("rolled_back"):
+                raise PipelineError(422, "اصلاح کیفیت rollback شد — "
+                                    "نیازمند بازبینی انسانی",
+                                    result={"autofix_note": (fx.get("note") or "")[:220]})
+            rep = factory.testrun_combined(project)
+            if rep.get("ran") and not rep.get("ok"):
+                raise PipelineError(422, "پس از اصلاح کیفیت، آزمون سرخ شد",
+                                    result={"testrun": rep})
+            q = qualitymod.evaluate(project, boot=True)
+            if q.get("status") == "FAIL":
+                raise PipelineError(422, "کیفیت همچنان FAIL است",
+                                    result={"quality": q})
+        p = _done(p, "quality", {"status": q.get("status"),
+                                 "warnings": len(q.get("warnings") or [])})
+
+    # ── 5) RELEASE (existing pipeline; structural verify inside) ──────────
+    from core import release as releasemod
+    if "release" not in p["done"]:
+        p = _set(p, stage="release")
+        rel = releasemod.build_release(project)
+        if not rel.get("ok"):
+            raise PipelineError(422, "انتشار ناموفق: %s"
+                                % "; ".join((rel.get("verify") or {})
+                                            .get("problems") or [])[:220]
+                                or "ساخت بسته ناموفق", result={"release": rel})
+        p = _done(p, "release", {"name": rel["name"], "files": rel["files"],
+                                 "version": rel["version"],
+                                 "sha256": (rel.get("sha256") or "")[:16],
+                                 "_path": rel["path"]})
+    else:
+        # resume: reuse the already-built release (never rebuild on resume)
+        rel = {"path": p["done"]["release"].get("_path") or "",
+               "files": p["done"]["release"].get("files")}
+
+    # ── 6) DELIVER — independent validation OUTSIDE the factory ───────────
+    p = _set(p, stage="deliver")
+    deliv = _deliver_validate(p, rel)
+    result = {
+        "pipeline": p["id"], "project": project, "type": p["type"],
+        "zip": rel["path"], "sha256": rel.get("sha256"),
+        "version": rel.get("version"), "files": rel.get("files"),
+        "delivery_dir": deliv["dir"], "probe": deliv["probe"],
+        "turns_used": p.get("turns"), "fix_cycles": cycles,
+    }
+    p = _done(p, "deliver", {"dir": deliv["dir"],
+                             "probe_ok": deliv["probe"].get("ok")})
+    p = _set(p, state="delivered", result=result, error=None)
+    _ev(p, "تحویل مستقل تأیید شد — %s" % deliv["dir"])
+    try:
+        tasksmod.finish_task(tid, result=result)
+    except tasksmod.TaskError:
+        pass
+    factory.append_history(project, "pipeline-delivered",
+                           "%s → %s (turns=%s)" % (p["id"],
+                                                   deliv["dir"], result["turns_used"]))
+    log.info("pipeline %s DELIVERED: %s", p["id"], deliv["dir"])
+
+
+def _deliver_validate(p: dict, rel: dict) -> dict:
+    """The one NEW capability: prove the bundle runs WITHOUT the factory —
+    extract to deliveries/, boot via its own run.sh, probe health, stop.
+    (Same evidence pattern proven manually in AF-17 A4 — now automated.)"""
+    ptype = p.get("type") or ""
+    if ptype in ("api", "ai-tool"):
+        probe_path, expect_json = "/api/health", True
+    elif ptype.startswith("fullstack"):
+        probe_path, expect_json = "/api/csrf", True
+    else:                                   # static-web + node-server
+        probe_path, expect_json = "/", False
+
+    dest_root = config.EXPORTS_DIR / "deliveries" / p["id"]
+    shutil.rmtree(dest_root, ignore_errors=True)
+    dest_root.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(rel["path"]) as zf:
+        if zf.testzip() is not None:
+            raise PipelineError(422, "بستهٔ انتشار خراب است (testzip)")
+        zf.extractall(dest_root)
+    pdir = dest_root / p["project"]
+    if not (pdir / "run.sh").is_file():
+        raise PipelineError(422, "بستهٔ تحویل run.sh ندارد — تحویل نامعتبر")
+
+    s = socket.socket()
+    try:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    finally:
+        s.close()
+    bootlog = dest_root / "boot.log"
+    import urllib.request, urllib.error
+    with open(bootlog, "wb") as bl:
+        proc = subprocess.Popen(["sh", "run.sh"], cwd=str(pdir),
+                                env=dict(os.environ, PORT=str(port)),
+                                stdout=bl, stderr=subprocess.STDOUT)
+        try:
+            base = "http://127.0.0.1:%d" % port
+            deadline = time.time() + 15.0
+            probe = {"ok": False, "path": probe_path}
+            while time.time() < deadline:
+                try:
+                    with urllib.request.urlopen(base + probe_path,
+                                                timeout=2.0) as r:
+                        body = r.read(4096).decode("utf-8", "replace")
+                        if r.status == 200:
+                            if expect_json:
+                                try:
+                                    probe["ok"] = json.loads(body).get("ok") is True
+                                except ValueError:
+                                    probe["ok"] = False
+                            else:
+                                probe["ok"] = bool(body.strip())
+                            probe["http"] = r.status
+                            break
+                except (urllib.error.URLError, OSError, ValueError):
+                    pass
+                time.sleep(0.6)
+            if not probe["ok"]:
+                tail = ""
+                try:
+                    tail = bootlog.read_text(encoding="utf-8",
+                                             errors="replace")[-300:]
+                except OSError:
+                    pass
+                raise PipelineError(422,
+                    "بستهٔ تحویل خارج از کارخانه سالم اجرا نشد "
+                    "(پروب %s)" % probe_path,
+                    result={"probe": probe, "boot_log_tail": tail})
+            return {"dir": str(pdir), "probe": probe}
+        finally:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()

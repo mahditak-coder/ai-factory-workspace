@@ -86,7 +86,11 @@ def _validated_project(project: str) -> Path:
 # ------------------------------------------------------------------ CRUD ----
 
 def add_task(project: str, goal: str, agent: str = "builder",
-             max_attempts: int = 2) -> dict:
+             max_attempts: int = 2, kind: str = "generate",
+             meta: dict | None = None) -> dict:
+    """AF-18: `kind` distinguishes queue consumers ("generate" = legacy
+    build task, "pipeline" = integrated request→delivery); `meta` carries
+    extra keys (e.g. pipeline_id). Legacy tasks default unchanged."""
     if not (goal or "").strip():
         raise TaskError(400, "هدف وظیفه خالی است")
     if len(goal) > 20000:
@@ -105,6 +109,9 @@ def add_task(project: str, goal: str, agent: str = "builder",
             "id": "t-%s-%s" % (datetime.now().strftime("%H%M%S"),
                                secrets.token_hex(2)),
             "project": project, "agent": agent, "goal": goal.strip(),
+            "kind": str(kind or "generate")[:20],
+            "meta": meta if isinstance(meta, dict) else None,
+            "hold": None,
             "state": "queued", "claimed_by": None,
             "attempts": 0,
             "max_attempts": max(1, min(int(max_attempts), 5)),
@@ -142,18 +149,20 @@ def peek_next_queued() -> dict | None:
         tasks = _load()
         tasks.sort(key=lambda t: t.get("created") or 0)
         for t in tasks:
-            if t.get("state") == "queued":
+            if t.get("state") == "queued" and not t.get("hold"):
                 return dict(t)
     return None
 
 
 def claim_next(worker_id: str) -> dict | None:
-    """Atomically take the oldest queued task → running (FIFO)."""
+    """Atomically take the oldest queued task → running (FIFO).
+    AF-18: tasks on HOLD (e.g. a pipeline waiting for plan approval) are
+    never claimed — the hold must be explicitly cleared."""
     with _lock:
         tasks = _load()
         tasks.sort(key=lambda t: t.get("created") or 0)
         for t in tasks:
-            if t.get("state") == "queued":
+            if t.get("state") == "queued" and not t.get("hold"):
                 t["state"] = "running"
                 t["claimed_by"] = worker_id
                 t["attempts"] = int(t.get("attempts") or 0) + 1
@@ -162,6 +171,22 @@ def claim_next(worker_id: str) -> dict | None:
                 _save(tasks)
                 return t
     return None
+
+
+def set_hold(task_id: str, hold: str | None) -> dict:
+    """AF-18 — pause/unpause a task at a human gate. A held task stays
+    `queued` but is skipped by claim_next until the hold is cleared."""
+    with _lock:
+        tasks = _load()
+        t = _get(tasks, task_id)
+        if not t:
+            raise TaskError(404, "وظیفه یافت نشد: " + task_id)
+        if t["state"] not in ("queued", "running"):
+            raise TaskError(409, "فقط وظیفهٔ در انتظار/در حال اجرا قابل توقف است")
+        t["hold"] = str(hold) if hold else None
+        t["updated"] = _now()
+        _save(tasks)
+        return t
 
 
 def release_task(task_id: str, note: str = "") -> dict:

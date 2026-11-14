@@ -69,6 +69,19 @@
 <!-- ================= تولید ================= -->
 <section class="tabcard" data-t="pipeline" hidden>
   <div class="card">
+    <h2>۰) خط لولهٔ یکپارچه (AF-18) — درخواست تا تحویل
+      <span id="plpState" class="badge b-wait">—</span></h2>
+    <form id="fPipeline" class="row wrap">
+      <select id="plpProj" required></select>
+      <select id="plpAgent"><option value="">بدون عامل</option></select>
+      <input type="text" id="plpGoal" placeholder="درخواست محصول (یک خط)" style="flex:1;min-width:220px" required>
+      <button type="submit" class="btn">▶ شروع خط لوله</button>
+    </form>
+    <div id="plpMsg" class="msg"></div>
+    <div id="plpList" class="placeholder">در حال بارگذاری…</div>
+  </div>
+
+  <div class="card">
     <h2>۱) هدف پروژه</h2>
     <select id="plProj"></select>
     <!-- AF-06.2: انتخاب اختیاری عامل — «بدون عامل» رفتار قبلی است -->

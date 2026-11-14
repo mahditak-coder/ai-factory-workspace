@@ -38,6 +38,18 @@ from core.config import (
 START_TIME = time.time()
 _Name = re.compile(PROJECT_NAME_RE)
 
+
+def _pview(rec: dict, detail: bool = False) -> dict:
+    """ISO-timestamp copy of a pipeline record (never mutates the store)."""
+    import time as _t
+    v = dict(rec)
+    for k in ("created", "updated"):
+        ts = rec.get(k)
+        v[k] = _t.strftime("%Y-%m-%dT%H:%M:%S") if ts else None
+    if not detail and len(str(v.get("plan_text") or "")) > 200:
+        v["plan_text"] = str(v["plan_text"])[:200] + "…"
+    return v
+
 # P6-2: panel auth — public (no-login) API routes; everything else under
 # /api/ requires an authenticated session (+CSRF for mutations).
 _PANEL_PUBLIC_GET = {
@@ -422,6 +434,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._api_tasks_view(q)
             elif route == "/api/tasks/stats":
                 self._api_tasks_stats()
+            elif route == "/api/pipeline":
+                self._api_pipeline_list(q)
+            elif route == "/api/pipeline/view":
+                self._api_pipeline_view(q)
             elif route == "/api/orchestrator":
                 self._api_orchestrator_status()
             elif route == "/api/memory":
@@ -517,6 +533,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._api_tasks_retry()
             elif route == "/api/tasks/recover":
                 self._api_tasks_recover()
+            elif route == "/api/pipeline/create":
+                self._api_pipeline_create()
+            elif route == "/api/pipeline/approve":
+                self._api_pipeline_approve()
             elif route == "/api/orchestrator/start":
                 self._api_orchestrator_start()
             elif route == "/api/orchestrator/stop":
@@ -1240,6 +1260,57 @@ class Handler(BaseHTTPRequestHandler):
         recovered = tasksmod.recover_orphans()
         self._json({"ok": True, "recovered": tasksmod.view(recovered),
                     "count": len(recovered)})
+
+    # ---- AF-18: integrated request→delivery pipeline ---------------------
+
+    def _api_pipeline_list(self, q) -> None:
+        from core import pipeline
+        raw = q.get("state") or ""
+        state = (raw[0] if isinstance(raw, list) else str(raw)) or None
+        recs = pipeline.list_pipelines(state)
+        self._json({"ok": True,
+                    "pipelines": [_pview(r) for r in recs[:50]]})
+
+    def _api_pipeline_view(self, q) -> None:
+        from core import pipeline
+        raw = q.get("id") or ""
+        pid = raw[0] if isinstance(raw, list) else str(raw)
+        try:
+            rec = pipeline.get(pid)
+        except pipeline.PipelineError as exc:
+            self._error(exc.status, exc.message)
+            return
+        self._json({"ok": True, "pipeline": _pview(rec, detail=True)})
+
+    def _api_pipeline_create(self) -> None:
+        from core import pipeline
+        data = self._read_json()
+        if data is None:
+            self._error(400, "invalid JSON body")
+            return
+        try:
+            rec = pipeline.create(str(data.get("project", "")).strip(),
+                                  str(data.get("goal", "")),
+                                  str(data.get("agent", "builder")).strip()
+                                  or "builder")
+        except pipeline.PipelineError as exc:
+            self._error(exc.status, exc.message)
+            return
+        self._json({"ok": True, "pipeline": rec}, 201)
+
+    def _api_pipeline_approve(self) -> None:
+        from core import pipeline
+        data = self._read_json()
+        if data is None:
+            self._error(400, "invalid JSON body")
+            return
+        try:
+            rec = pipeline.approve(str(data.get("id", "")).strip(),
+                                   data.get("ok") is True)
+        except pipeline.PipelineError as exc:
+            self._error(exc.status, exc.message)
+            return
+        self._json({"ok": True, "pipeline": rec})
 
     def _tasks_transition(self, fn: str, note: bool = False) -> None:
         from core import tasks as tasksmod

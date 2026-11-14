@@ -210,6 +210,23 @@ def _execute(task: dict, worker_id: str) -> None:
     tid, project = task["id"], task["project"]
     goal = task["goal"]
     agent_name = task["agent"]
+
+    # AF-18 — integrated request→delivery pipeline: delegate to the
+    # pipeline state machine (same queue, same worker, same locks).
+    if task.get("kind") == "pipeline":
+        from core import pipeline
+        try:
+            pipeline.execute(task, worker_id)
+        except Exception:  # noqa: BLE001 — execute is already defensive
+            log.exception("pipeline task %s escaped execute()", tid)
+            try:
+                tasks.fail_task(tid, "خطای داخلی خط لوله — بازبینی لاگ",
+                                retry=False)
+            except Exception:  # noqa: BLE001
+                log.exception("pipeline fail_task also failed")
+        return
+
+    t0 = time.time()
     t0 = time.time()
     log.info("worker %s executing task %s (project=%s agent=%s)",
              worker_id, tid, project, agent_name)
