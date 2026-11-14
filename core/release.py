@@ -93,6 +93,21 @@ def set_version(project: str, version: str) -> dict:
     tmp.write_text(json.dumps(meta, ensure_ascii=False, indent=1),
                    encoding="utf-8")
     tmp.replace(mp)
+    # AF-13 — سازگاری نسخه در تمام اجزای بسته: package.json پروژهٔ node هم
+    # هم‌زمان به‌روزرسانی می‌شود تا با meta.json/release.json یکسان بماند.
+    pkgp = d / "package.json"
+    if pkgp.is_file():
+        try:
+            pkg = json.loads(pkgp.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            pkg = None
+        if isinstance(pkg, dict):
+            if pkg.get("version") != version:
+                pkg["version"] = version
+                ptmp = pkgp.with_suffix(".json.tmp")
+                ptmp.write_text(json.dumps(pkg, ensure_ascii=False, indent=1)
+                                + "\n", encoding="utf-8")
+                ptmp.replace(pkgp)
     from core import factory
     factory.append_history(project, "version-set",
                            "%s → %s" % (old, version))
@@ -182,7 +197,17 @@ def _node_deps(d: Path) -> list:
 def _entry_for(d: Path, type_id: str) -> str | None:
     if type_id in STATIC_TYPES:
         return "index.html" if (d / "index.html").is_file() else None
-    for cand in ("server.py", "main.py", "app.py"):
+    # AF-13 — node projects: package.json "main" is the real entry
+    pkg = d / "package.json"
+    if pkg.is_file():
+        try:
+            main = (json.loads(pkg.read_text(encoding="utf-8"))
+                    .get("main") or "").strip()
+        except (OSError, ValueError):
+            main = ""
+        if main and (d / main).is_file():
+            return main
+    for cand in ("server.js", "server.py", "main.py", "app.py"):
         if (d / cand).is_file():
             return cand
     return None
@@ -220,6 +245,14 @@ def _run_sh(tech: dict) -> str:
                 "PORT=\"${PORT:-8080}\"\n"
                 "echo \"serving on http://127.0.0.1:$PORT\"\n"
                 "exec python3 -m http.server \"$PORT\" --bind 127.0.0.1\n")
+    if tech["kind"] == "node-server":
+        # AF-13 — واقعی: اجرا با node، نه python3
+        return ("#!/bin/sh\n"
+                "# اجرای سرور مستقل محصول (به AI Factory وابسته نیست)\n"
+                "cd \"$(dirname \"$0\")\"\n"
+                "PORT=\"${PORT:-8080}\"\n"
+                "export PORT\n"
+                "exec node " + (tech.get("entry") or "server.js") + "\n")
     return ("#!/bin/sh\n"
             "# اجرای سرور مستقل محصول (به AI Factory وابسته نیست)\n"
             "cd \"$(dirname \"$0\")\"\n"
@@ -237,6 +270,15 @@ def _run_bat(tech: dict) -> str:
                 "cd /d \"%~dp0\"\r\n"
                 "if \"%PORT%\"==\"\" set PORT=8080\r\n"
                 "py -m http.server %PORT% --bind 127.0.0.1 || python -m http.server %PORT% --bind 127.0.0.1\r\n")
+    if tech["kind"] == "node-server":
+        # AF-13 — واقعی: اجرا با node، نه python3
+        entry = tech.get("entry") or "server.js"
+        return ("@echo off\r\n"
+                "rem Standalone server run (no AI Factory needed)\r\n"
+                "cd /d \"%~dp0\"\r\n"
+                "if \"%PORT%\"==\"\" set PORT=8080\r\n"
+                "set AI_FACTORY_PORT=%PORT%\r\n"
+                "node " + entry + "\r\n")
     entry = tech.get("entry") or "server.py"
     return ("@echo off\r\n"
             "rem Standalone server run (no AI Factory needed)\r\n"
@@ -421,8 +463,10 @@ def build_release(project: str) -> dict:
             "generator": "AI-Factory R3 release pipeline",
             "technology": tech,
             "run": {"command": ("sh run.sh" if tech["kind"] == "static-web"
-                                else ("python3 %s" % tech["entry"] if tech.get("entry")
-                                      else "—")),
+                                else ("node %s" % tech["entry"]
+                                      if tech["kind"] == "node-server"
+                                      else ("python3 %s" % tech["entry"] if tech.get("entry")
+                                            else "—"))),
                     "port_env": tech.get("env") or []},
             "files": files,
             "file_count": len(files),

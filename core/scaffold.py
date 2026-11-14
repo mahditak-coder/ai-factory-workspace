@@ -18,6 +18,7 @@ log = logging.getLogger("ai-factory.scaffold")
 TEMPLATE_DIR = Path(__file__).resolve().parent / "fullstack_template"
 AI_TEMPLATE_DIR = Path(__file__).resolve().parent / "aimodule_template"
 PWA_TEMPLATE_DIR = Path(__file__).resolve().parent / "pwa_template"
+NODE_TEMPLATE_DIR = Path(__file__).resolve().parent / "nodeserver_template"
 
 
 def scaffold(project: str, app_title: str | None = None) -> dict:
@@ -72,6 +73,34 @@ def scaffold_pwa(project: str, app_title: str | None = None) -> dict:
         target.write_text(text, encoding="utf-8")
         out.append(rel.as_posix())
     log.info("pwa scaffold: %s (%d files)", project, len(out))
+    return {"files": out, "app_title": title}
+
+
+def scaffold_node(project: str, app_title: str | None = None) -> dict:
+    """AF-13 — scaffold a real runnable node-server project (stdlib only).
+
+    Copies core/nodeserver_template/ into projects/<name>/ with placeholders
+    substituted. server.js uses Node's built-in http only (no external
+    deps); tests/ is a node:test suite doing real HTTP against the real
+    server. The standard factory runner detects it via package.json(main)
+    and runs it with PORT env; run_tests executes `node --test`.
+    """
+    d = paths.project_dir(project)
+    title = (app_title or project).strip()[:60] or project
+    app_id = "".join(c if c.isalnum() else "-" for c in project.lower())[:40]
+    out = []
+    for src in sorted(NODE_TEMPLATE_DIR.rglob("*")):
+        if not src.is_file() or "__pycache__" in src.parts:
+            continue
+        rel = src.relative_to(NODE_TEMPLATE_DIR)
+        target = d / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        text = src.read_text(encoding="utf-8")
+        text = (text.replace("{{APP_TITLE}}", title)
+                    .replace("{{APP_ID}}", app_id))
+        target.write_text(text, encoding="utf-8")
+        out.append(rel.as_posix())
+    log.info("node-server scaffold: %s (%d files)", project, len(out))
     return {"files": out, "app_title": title}
 
 

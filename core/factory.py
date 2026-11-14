@@ -232,6 +232,16 @@ def create_project(name: str, ptype: str, description: str) -> dict:
                     "پوشش داده می‌شود.\n"
                     "قانون: manifest.json، sw.js و icons را حذف/خراب نکنید؛ "
                     "محتوای اپ را در index.html/style.css/app.js کامل کنید.\n")
+    elif ptype == "node-server":
+        # AF-13: real runnable Node.js service — stdlib-only template
+        from core import scaffold as _scaffold
+        res = _scaffold.scaffold_node(name, app_title=name)
+        scaffolded = res["files"]
+        with open(d / "README.md", "a", encoding="utf-8") as f:
+            f.write("\n## اجرای قالب Node.js\n\n"
+                    "```bash\nnode server.js        # یا از زبانهٔ «اجرا»ی کارخانه (PORT env)\n"
+                    "node --test            # ۶ سناریوی خودآزمون واقعی HTTP\n```\n"
+                    "بدون هیچ وابستگی خارجی — فقط کتابخانهٔ استاندارد Node.\n")
     append_history(name, "create", f"type={ptype} desc={description[:200]}"
                    + (f" scaffold={len(scaffolded)}files" if scaffolded else ""))
     if scaffolded and ptype == "fullstack-python":

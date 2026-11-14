@@ -103,8 +103,10 @@ def _detect(project_dir: Path) -> dict:
         if main:
             entry = (project_dir / main)
             entry.resolve()
-            if str(paths.PROJECTS_DIR) not in str(entry.resolve()) or \
-               str(entry.resolve()).startswith(str(project_dir)):
+            # AF-13 fix: pre-existing crash — paths.PROJECTS_DIR never existed
+            # (the node branch could never run; no node project existed).
+            # Entry must live INSIDE this project directory.
+            if str(entry.resolve()).startswith(str(Path(project_dir).resolve())):
                 if entry.is_file():
                     return {"kind": "node", "cmd": [str(_NODE), str(entry.resolve())],
                             "preview": "internal-port"}
@@ -282,6 +284,25 @@ def run_tests(project: str, timeout: float = 300.0) -> dict:
     in the project dir with a stripped environment.
     """
     d = paths.project_dir(project)
+    # AF-13 — node project: package.json → node:test suite (real HTTP tests)
+    if (d / "package.json").is_file():
+        tdir = d / "tests"
+        if not tdir.is_dir():
+            return {"ran": False,
+                    "note": "پوشهٔ tests یافت نشد (node — node --test)"}
+        try:
+            proc = subprocess.run(
+                [str(_NODE), "--test"], capture_output=True, text=True,
+                timeout=timeout, cwd=str(d.resolve()), shell=False,
+                env={k: v for k, v in os.environ.items()
+                     if k not in _ENV_BLACKLIST})
+            out = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()
+            return {"ran": True, "exit": proc.returncode,
+                    "ok": proc.returncode == 0,
+                    "output": out[-4000:]}
+        except subprocess.TimeoutExpired:
+            return {"ran": True, "exit": -1, "ok": False,
+                    "output": "timeout", "note": "آزمون node از مهلت گذشت"}
     test_file = None
     for cand in ("tests/test_api.py", "tests/api_test.py"):
         f = (d / cand)

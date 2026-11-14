@@ -146,6 +146,13 @@ PROJECT_TYPE_SPECS = {
         "contract": '\nالزامات قرارداد تست (الزامی — اپ اندروید چیدمان minimal، بدون Gradle): AndroidManifest.xml در ریشه با ویژگی package و یک Activity دارای intent-filter LAUNCHER؛ پوشهٔ res/values/strings.xml با app_name فارسی؛ پوشهٔ java/ با کد کامل Activity (بدون placeholder، بدون وابستگی خارجی، بدون مجوز اینترنت مگر ضرورت صریح)؛ ساخت نهایی توسط موتور اندروید AI Factory انجام می‌شود (aapt2/javac/d8/apksigner) — فایل‌های Gradle و Android SDK کامل را نساز.',
         "scaffold": False,
     },
+    # AF-13: سرویس Node.js واقعی — قالب آمادهٔ stdlib-only (هیچ وابستگی خارجی)
+    'node-server': {
+        "engine_label": 'سرویس Node.js',
+        "panel_label": 'سرویس Node.js (قالب آماده)',
+        "contract": None,
+        "scaffold": True,
+    },
 }
 
 # Compat: ordered id list (was a dead literal; now derived so it can never

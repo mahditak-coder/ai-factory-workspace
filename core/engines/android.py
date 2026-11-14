@@ -409,6 +409,8 @@ class AndroidEngine:
 
         # ---- نسخهٔ نهایی در exports (پوشهٔ مستقل)
         out_dir = config.EXPORTS_DIR / "android-builds" / project / f"{vname}-vc{vcode}"
+        if out_dir.exists():
+            shutil.rmtree(out_dir)   # بازسازی همان نسخه → پوشهٔ تحویل تمیز (بدون فایل کهنه)
         out_dir.mkdir(parents=True, exist_ok=True)
         for key, art in artifacts.items():
             dst = out_dir / Path(art["path"]).name
@@ -439,12 +441,7 @@ class AndroidEngine:
         (out_dir / "MANIFEST.sha256").write_text(
             "\n".join(mlines) + "\n", encoding="utf-8")
         # اعتبارسنجی بستهٔ نهایی پیش از تحویل — شکست = خطای صادقانه، بدون تحویل
-        for line in (out_dir / "MANIFEST.sha256").read_text(
-                encoding="utf-8").splitlines():
-            h, _, fn = line.partition("  ")
-            if self._sha256(out_dir / fn) != h:
-                raise EngineError(500,
-                    "اعتبارسنجی بستهٔ تحویل ناموفق: هش «%s» مطابق manifest نیست" % fn)
+        self._verify_delivery(out_dir)
         for metaf, label in (("release.json", "release.json"),
                              ("MANIFEST.sha256", "MANIFEST.sha256")):
             art = self._record_artifact(out_dir / metaf, label)
@@ -467,6 +464,29 @@ class AndroidEngine:
         return report
 
     # ------------------------------------------------------------- helpers --
+    def _verify_delivery(self, out_dir: Path) -> None:
+        """AF-12/AF-13 — راستی‌آزمایی پوشهٔ تحویل با MANIFEST.sha256.
+        حذف/تغییر هر فایل یا فایل اضافه = EngineError (تحویل متوقف می‌شود)."""
+        listed = []
+        for line in (out_dir / "MANIFEST.sha256").read_text(
+                encoding="utf-8").splitlines():
+            h, _, fn = line.partition("  ")
+            listed.append(fn)
+            f = out_dir / fn
+            if not f.is_file():
+                raise EngineError(500,
+                    "اعتبارسنجی بستهٔ تحویل ناموفق: فایل «%s» غایب است" % fn)
+            if self._sha256(f) != h:
+                raise EngineError(500,
+                    "اعتبارسنجی بستهٔ تحویل ناموفق: هش «%s» مطابق manifest نیست" % fn)
+        actual = [p.name for p in out_dir.iterdir()
+                  if p.is_file() and p.name != "MANIFEST.sha256"]
+        extra = sorted(set(actual) - set(listed))
+        if extra:
+            raise EngineError(500,
+                "اعتبارسنجی بستهٔ تحویل ناموفق: فایل خارج از manifest: %s"
+                % ", ".join(extra))
+
     def _read_key_env(self, envf: Path) -> dict:
         out = {}
         for line in envf.read_text(encoding="utf-8").splitlines():
