@@ -319,6 +319,21 @@ class AndroidEngine:
         for sub in ("flat", "gen", "classes", "dex", "aab"):
             (build_dir / sub).mkdir(parents=True, exist_ok=True)
 
+        # AF-22 — aapt2 link does NOT override an explicit
+        # android:versionCode/versionName in the manifest (proven: a model
+        # manifest with versionCode="1" beat --version-code 10000 and the
+        # artifact test stage failed honestly on the mismatch). The AF-12
+        # version rule (project version) is the single source of truth, so
+        # link against a STAGED copy in build/ with those two attributes
+        # stripped — the project source stays untouched.
+        stage_manifest = build_dir / "AndroidManifest.xml"
+        mroot = ET.parse(d / "AndroidManifest.xml").getroot()
+        for attr in ("versionCode", "versionName"):
+            if ANDROID_NS + attr in mroot.attrib:
+                del mroot.attrib[ANDROID_NS + attr]
+        ET.ElementTree(mroot).write(str(stage_manifest), encoding="utf-8",
+                                    xml_declaration=True)
+
         # ---- 1) aapt2 compile
         flat_dir = build_dir / "flat"
         for f in sorted((d / "res").rglob("*.xml")):
@@ -330,7 +345,7 @@ class AndroidEngine:
 
         # ---- 2) aapt2 link
         link_argv = [shutil.which("aapt2"), "link", "-I", str(SDK_JAR),
-                     "--manifest", str(d / "AndroidManifest.xml"),
+                     "--manifest", str(stage_manifest),
                      *[str(f) for f in flats],
                      "--java", str(build_dir / "gen"),
                      "--min-sdk-version", str(val["info"].get("min_sdk") or 24),
@@ -463,6 +478,130 @@ class AndroidEngine:
         log("پایان", f"ساخت موفق در {report['duration_s']} ثانیه")
         return report
 
+    # ------------------------------------------------- AF-22: split stages --
+    def sign_and_finalize(self, project: str, build_report: dict, log) -> dict:
+        """امضای APK بدون‌امضای یک build قبلی + به‌روزرسانی بستهٔ تحویل AF-12.
+        (AF-22 — مراحل جداگانهٔ sign/verify در خط لوله؛ بدون بازسازی سورس.)
+        کلید اختصاصی محصول الزامی است؛ رمز فقط از فایل 0600 با file: به
+        apksigner می‌رسد — هرگز در argv/لاگ."""
+        if not build_report or build_report.get("signed"):
+            raise EngineError(409, "برای امضای جداگانه، build بدون امضا لازم است "
+                                   "(یا APK قبلاً امضا شده)")
+        d = paths.project_dir(project)
+        pkg = build_report.get("package") or self._package_of(d)
+        sign_t0 = time.time()
+        kp = self.key_path(d)
+        kenv = PRODUCT_KEYS / f"{pkg}.env"
+        if not (kp.is_file() and kenv.is_file()):
+            raise EngineError(409,
+                "کلید اختصاصی این محصول موجود نیست. برای حفظ هویت امضا، ابتدا کلید "
+                "محصول را با تأیید خودتان بسازید (اندپوینت /api/factory/android/key).")
+        unsigned_build = d / "build" / "android" / "app-unsigned.apk"
+        unsigned_deliv = Path(build_report["artifacts"]["apk"]["path"])
+        src = unsigned_build if unsigned_build.is_file() else unsigned_deliv
+        if not src.is_file():
+            raise EngineError(404, "APK بدون امضای build قبلی یافت نشد — دوباره build بگیرید")
+        out_dir = Path(build_report["output_dir"])
+        final = out_dir / "app-release.apk"
+
+        secrets_map = self._read_key_env(kenv)
+        tmp_pass = PRODUCT_KEYS / f".pass-{secrets.token_hex(4)}.tmp"
+        tmp_pass.write_text(secrets_map["KS_PASS"] + "\n" + secrets_map["KS_PASS"] + "\n",
+                            encoding="utf-8")
+        os.chmod(tmp_pass, 0o600)
+        try:
+            self._run(log, "apksigner sign", [
+                shutil.which("apksigner"), "sign",
+                "--ks", str(kp), "--ks-key-alias", secrets_map["KEY_ALIAS"],
+                "--ks-pass", f"file:{tmp_pass}",       # رمز فقط از فایل 0600
+                "--key-pass", f"file:{tmp_pass}",
+                "--out", str(final), str(src)])
+        finally:
+            tmp_pass.unlink(missing_ok=True)           # پاک‌سازی فوری رمز موقت
+        ver = self._verify_apk(log, final, True)
+        if not ver["signed"]:
+            raise EngineError(500, "امضای APK تأیید نشد — صادقانه ناموفق")
+
+        # بستهٔ تحویل: APK امضاشده (final در out_dir نوشته شد) جایگزین
+        # بدون‌امضا؛ release.json/MANIFEST هم‌راستا
+        for stale in out_dir.iterdir():
+            if stale.name == "app-unsigned.apk":
+                stale.unlink()
+        rj = out_dir / "release.json"
+        dmeta = json.loads(rj.read_text(encoding="utf-8"))
+        dmeta["signed"] = True
+        dmeta["sign_verified"] = True
+        dmeta["badging"] = ver["badging"]
+        art = dmeta.get("artifacts") or {}
+        art.pop("apk", None)
+        art["apk"] = {"path": str(final), "label": "APK امضاشده",
+                      "size": final.stat().st_size, "sha256": self._sha256(final)}
+        dmeta["artifacts"] = art
+        dmeta["generated_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+        dmeta["generator"] = "AI-Factory Android engine (AF-22 split sign stage)"
+        rj.write_text(json.dumps(dmeta, ensure_ascii=False, indent=1), encoding="utf-8")
+        mlines = ["%s  %s" % (self._sha256(f), f.name) for f in sorted(out_dir.iterdir())
+                  if f.is_file() and f.name != "MANIFEST.sha256"]
+        (out_dir / "MANIFEST.sha256").write_text("\n".join(mlines) + "\n", encoding="utf-8")
+        self._verify_delivery(out_dir)                 # شکست = بدون تحویل
+        record = {"kind": "apk", "signed": True, "sign_verified": True,
+                  "badging": ver["badging"], "project": project,
+                  "version_name": build_report.get("version_name"),
+                  "version_code": build_report.get("version_code"),
+                  "package": pkg, "mode": "minimal",
+                  "output_dir": str(out_dir),
+                  "duration_s": round(time.time() - sign_t0, 1)}
+        record["build_duration_s"] = float(build_report.get("duration_s") or 0)
+        self._persist_release(project, record, art)
+        log("پایان امضا", "APK امضا و بستهٔ تحویل AF-12 به‌روز شد")
+        return {"ok": True, "signed": True, "sign_verified": True,
+                "apk": str(final), "sha256": self._sha256(final),
+                "badging": ver["badging"], "output_dir": str(out_dir)}
+
+    def verify_artifacts(self, out_dir: Path, log,
+                         expect: dict | None = None) -> dict:
+        """راستی‌آزمایی مستقل بستهٔ تحویل AF-12 (AF-22 — مراحل verify/deliver):
+        MANIFEST.sha256، apksigner verify وقتی signed، badging مطابق
+        release.json و (در صورت داده‌شدن) مقادیر مورد انتظار؛ + بودن
+        classes.dex. هر مغایرت = EngineError صادقانه."""
+        out_dir = Path(out_dir)
+        self._verify_delivery(out_dir)                 # manifest + غایب/اضافه
+        rj = out_dir / "release.json"
+        if not rj.is_file():
+            raise EngineError(404, "release.json در بستهٔ تحویل نیست")
+        dmeta = json.loads(rj.read_text(encoding="utf-8"))
+        apk = out_dir / "app-release.apk" if dmeta.get("signed") else None
+        if apk is None:
+            apk = out_dir / "app-unsigned.apk"
+        if not apk.is_file():
+            raise EngineError(404, "APK در بستهٔ تحویل نیست: %s" % apk.name)
+        # classes.dex داخل بسته — اثبات واقعی بودن بستهٔ قابل اجرا
+        import zipfile as zf
+        with zf.ZipFile(apk) as z:
+            names = set(z.namelist())
+        if "classes.dex" not in names:
+            raise EngineError(500, "classes.dex داخل APK نیست — بستهٔ خراب")
+        signed = bool(dmeta.get("signed"))
+        ver = self._verify_apk(log, apk, signed)       # apksigner فقط اگر signed
+        b = ver["badging"]
+        for key, mkey in (("package", "package"), ("version_code", "version_code"),
+                          ("version_name", "version_name")):
+            meta_v = dmeta.get(key if key != "package" else "package")
+            bad_v = b.get(mkey)
+            if meta_v is not None and bad_v is not None and bad_v != meta_v:
+                raise EngineError(500,
+                    "مغایرت badging با release.json: %s=%s در برابر %s"
+                    % (mkey, bad_v, meta_v))
+        if expect:
+            for k, v in expect.items():
+                if b.get(k) not in (None, v) and v is not None and b.get(k) != v:
+                    raise EngineError(422,
+                        "راستی‌آزمایی ناموفق: badging %s=%s در برابر انتظار %s"
+                        % (k, b.get(k), v))
+        return {"ok": True, "signed": signed,
+                "sign_verified": ver["signed"], "badging": b,
+                "apk": str(apk)}
+
     # ------------------------------------------------------------- helpers --
     def _verify_delivery(self, out_dir: Path) -> None:
         """AF-12/AF-13 — راستی‌آزمایی پوشهٔ تحویل با MANIFEST.sha256.
@@ -535,7 +674,7 @@ class AndroidEngine:
         # proto link
         aapt2 = shutil.which("aapt2")
         self._run(log, "aapt2 link --proto-format", [
-            aapt2, "link", "-I", str(SDK_JAR), "--manifest", str(d / "AndroidManifest.xml"),
+            aapt2, "link", "-I", str(SDK_JAR), "--manifest", str(build_dir / "AndroidManifest.xml"),
             *[str(f) for f in sorted((build_dir / "flat").glob("*.flat"))],
             "--proto-format", "--min-sdk-version", "24", "--target-sdk-version", "35",
             "--version-code", str(vcode), "--version-name", vname,

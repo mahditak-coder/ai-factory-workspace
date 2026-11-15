@@ -43,8 +43,12 @@ FIX_MAX = 2           # fix cycles (same as orchestrator acceptance budget)
 HISTORY_MAX = 100     # per-pipeline bounded event log (oldest evict)
 
 STAGES = ("plan", "generate", "deps", "test", "quality", "release", "deliver")
-# types the pipeline may carry end-to-end; android has its own build engine
-SUPPORTED_TYPES = set(config.PROJECT_TYPE_SPECS) - {"android"}
+# types the pipeline may carry end-to-end
+# AF-22: android now rides the unified pipeline too — its build/sign/verify
+# stages run through core/engines/android.py (the build IS the compile test);
+# there is no server to boot, so the test/quality/release/deliver stages get
+# an android-specific branch below.
+SUPPORTED_TYPES = set(config.PROJECT_TYPE_SPECS)
 
 
 class PipelineError(Exception):
@@ -155,8 +159,7 @@ def create(project: str, goal: str, agent: str = "builder") -> dict:
         ptype = ""
     if ptype not in SUPPORTED_TYPES:
         raise PipelineError(400,
-            "خط لوله برای نوع «%s» پشتیبانی نمی‌شود (اندروید موتور ساخت "
-            "خودش را دارد)" % (ptype or "?"))
+            "خط لوله برای نوع «%s» پشتیبانی نمی‌شود" % (ptype or "?"))
     rc = requestcheck.analyze(goal)
     if not rc["allowed"]:
         raise PipelineError(400, "درخواست خطرناک رد شد: " + rc["note"])
@@ -345,6 +348,11 @@ def _run_stages(p: dict, tid: str) -> None:
             raise PipelineError(500, "تولید مدل به مهلت رسید یا ناموفق بود")
         p = _done(p, "generate", {"session": resp["session_id"][-12:]})
 
+    # ── AF-22: android rides its OWN stages — there is no server to boot ──
+    if p["type"] == "android":
+        _run_stages_android(p, tid)
+        return
+
     # ── 2.5) DEPS (AF-19): declared ≠ installed ≠ usable — survey first,
     # real install only if something declared is missing, re-survey after,
     # and an honest 422 (package + reason) when install can't be verified.
@@ -484,6 +492,180 @@ def _run_stages(p: dict, tid: str) -> None:
                            "%s → %s (turns=%s)" % (p["id"],
                                                    deliv["dir"], result["turns_used"]))
     log.info("pipeline %s DELIVERED: %s", p["id"], deliv["dir"])
+
+
+# ═══════════════════════════ AF-22: android stages ═══════════════════════════
+# There is no server to boot for an APK — the stages below carry the android
+# type through the SAME pipeline record/gates (plan → human approval →
+# generate) and then swap the boot-based stages for the REAL artifact stages:
+#   deps(note) → build(unsigned APK — aapt2/javac/d8, the compile IS the test)
+#   → test(structural+badging+classes.dex) → sign(product key; pass via 0600
+#   file:) → verify(independent re-check) → release(AF-12 standard dir,
+#   centrally registered) → deliver(independent re-validation).
+
+def _android_logger(slog):
+    def log(step, message, status="ok"):
+        slog.add(step, message, status)
+    return log
+
+
+def _build_rep_from_done(done_build: dict) -> dict:
+    """Reconstruct the build report from a completed build stage (resume)."""
+    out = done_build.get("output_dir") or ""
+    apk = Path(out) / (done_build.get("unsigned_apk") or "app-unsigned.apk")
+    return {"package": done_build.get("package"),
+            "version_name": done_build.get("version_name"),
+            "version_code": done_build.get("version_code"),
+            "signed": False, "output_dir": out,
+            "artifacts": {"apk": {"path": str(apk)}},
+            "duration_s": done_build.get("duration_s") or 0}
+
+
+def _run_stages_android(p: dict, tid: str) -> None:
+    from core import factory
+    from core.engines import android as andmod
+    from core.engines.registry import EngineError
+    project = p["project"]
+    slog = andmod.StepLog()
+    alog = _android_logger(slog)
+    eng = andmod.AndroidEngine()
+    out_dir = (p["done"].get("build") or {}).get("output_dir") or ""
+
+    # ── deps: an android minimal layout declares no python deps ────────────
+    if "deps" not in p["done"]:
+        p = _set(p, stage="deps")
+        p = _done(p, "deps", {"note": "اندروید: وابستگی پایتون ندارد — ساخت "
+                                      "با ابزارهای SDK (aapt2/javac/d8/apksigner)"})
+
+    # ── build: unsigned APK — the REAL compile test (javac/d8/aapt2) ───────
+    if "build" not in p["done"]:
+        p = _set(p, stage="build")
+        _ev(p, "ساخت APK بدون امضا — موتور اندروید (کامپایل واقعی = آزمون ساخت)")
+        try:
+            build_rep = eng.build(project, {"kind": "apk", "sign": False}, alog)
+        except EngineError as exc:
+            raise PipelineError(exc.status, "ساخت اندروید ناموفق: " + exc.message,
+                                result={"steps": slog.steps[-40:]})
+        art = (build_rep.get("artifacts") or {}).get("apk") or {}
+        out_dir = build_rep.get("output_dir") or out_dir
+        p = _done(p, "build", {
+            "package": build_rep.get("package"),
+            "version_name": build_rep.get("version_name"),
+            "version_code": build_rep.get("version_code"),
+            "unsigned_apk": Path(art.get("path", "")).name,
+            "apk_sha256": (art.get("sha256") or "")[:16],
+            "output_dir": out_dir,
+            "duration_s": build_rep.get("duration_s")})
+        try:
+            factory.append_history(project, "pipeline-android-build",
+                                   "%s v%s-vc%s" % (p["id"], build_rep.get("version_name"),
+                                                    build_rep.get("version_code")))
+        except Exception:
+            pass
+    build_rep = _build_rep_from_done(p["done"]["build"])
+
+    # ── test: the artifact is the test subject (no server to boot) ─────────
+    if "test" not in p["done"]:
+        p = _set(p, stage="test")
+        try:
+            eng.verify_artifacts(Path(build_rep["output_dir"]), alog)
+        except EngineError as exc:
+            raise PipelineError(exc.status,
+                                "آزمون بستهٔ اندروید ناموفق: " + exc.message,
+                                result={"steps": slog.steps[-40:]})
+        p = _done(p, "test", {"kind": "artifact",
+                              "note": "MANIFEST + badging + classes.dex — بستهٔ واقعی سالم است"})
+
+    # ── sign: product key only; the passphrase travels via a 0600 file ─────
+    if "sign" not in p["done"]:
+        p = _set(p, stage="sign")
+        _ev(p, "امضای APK با کلید اختصاصی محصول (رمز فقط از فایل 0600)")
+        try:
+            srep = eng.sign_and_finalize(project, build_rep, alog)
+        except EngineError as exc:
+            raise PipelineError(exc.status, "امضای اندروید ناموفق: " + exc.message,
+                                result={"steps": slog.steps[-40:]})
+        p = _done(p, "sign", {"sign_verified": True,
+                              "apk": Path(srep["apk"]).name,
+                              "sha256": srep["sha256"][:16]})
+        out_dir = srep.get("output_dir") or out_dir
+
+    # ── verify: INDEPENDENT re-check (fresh apksigner/aapt2/MANIFEST) ──────
+    if "verify" not in p["done"]:
+        p = _set(p, stage="verify")
+        try:
+            vrep = eng.verify_artifacts(
+                Path(out_dir), alog,
+                expect={"package": build_rep.get("package"),
+                        "version_code": build_rep.get("version_code"),
+                        "version_name": build_rep.get("version_name")})
+        except EngineError as exc:
+            raise PipelineError(exc.status,
+                                "راستی‌آزمایی اندروید ناموفق: " + exc.message,
+                                result={"steps": slog.steps[-40:]})
+        p = _done(p, "verify", {"sign_verified": True, "badging": vrep["badging"]})
+
+    # ── release: the engine already wrote the AF-12 standard (release.json +
+    # MANIFEST) and registered it centrally — the stage records it honestly ──
+    if "release" not in p["done"]:
+        p = _set(p, stage="release")
+        dmeta = json.loads((Path(out_dir) / "release.json").read_text(encoding="utf-8"))
+        p = _done(p, "release", {"name": dmeta.get("name"),
+                                 "version": dmeta.get("version"),
+                                 "version_code": dmeta.get("version_code"),
+                                 "files": sum(1 for f in Path(out_dir).iterdir() if f.is_file()),
+                                 "sha256": ((dmeta.get("artifacts") or {}).get("apk") or {})
+                                           .get("sha256", "")[:16],
+                                 "_path": str(out_dir)})
+
+    # ── deliver: independent validation OUTSIDE the factory stages ────────
+    p = _set(p, stage="deliver")
+    deliv = _deliver_validate_android(out_dir)
+    dmeta = json.loads((Path(out_dir) / "release.json").read_text(encoding="utf-8"))
+    result = {
+        "pipeline": p["id"], "project": project, "type": p["type"],
+        "kind": "apk", "apk": ((dmeta.get("artifacts") or {}).get("apk") or {}).get("path"),
+        "sha256": ((dmeta.get("artifacts") or {}).get("apk") or {}).get("sha256"),
+        "version": dmeta.get("version"), "version_code": dmeta.get("version_code"),
+        "package": dmeta.get("package"), "signed": dmeta.get("signed"),
+        "delivery_dir": deliv["dir"], "probe": deliv["probe"],
+        "turns_used": p.get("turns"), "fix_cycles": int(p.get("fix_cycles") or 0),
+    }
+    p = _done(p, "deliver", {"dir": deliv["dir"], "probe_ok": True})
+    p = _set(p, state="delivered", result=result, error=None)
+    _ev(p, "تحویل مستقل تأیید شد — %s" % deliv["dir"])
+    try:
+        tasksmod.finish_task(tid, result=result)
+    except tasksmod.TaskError:
+        pass
+    factory.append_history(project, "pipeline-delivered",
+                           "%s → %s (turns=%s)" % (p["id"], deliv["dir"],
+                                                   p.get("turns")))
+    log.info("pipeline %s DELIVERED (android): %s", p["id"], deliv["dir"])
+
+
+def _deliver_validate_android(out_dir) -> dict:
+    """AF-22 — independent validation OUTSIDE the factory stages: a fresh
+    apksigner verify + aapt2 badging + MANIFEST.sha256 re-check against the
+    delivered dir (an APK has no server to boot — the probe IS signature
+    verification). Unverified signature = honest refusal to deliver."""
+    from core.engines import android as andmod
+    from core.engines.registry import EngineError
+    slog = andmod.StepLog()
+    eng = andmod.AndroidEngine()
+    try:
+        v = eng.verify_artifacts(Path(out_dir), slog.add)
+    except EngineError as exc:
+        raise PipelineError(exc.status,
+                            "تحویل ناموفق — راستی‌آزمایی مستقل: " + exc.message,
+                            result={"steps": slog.steps[-20:]})
+    dmeta = json.loads((Path(out_dir) / "release.json").read_text(encoding="utf-8"))
+    if not dmeta.get("signed") or not dmeta.get("sign_verified"):
+        raise PipelineError(422, "بستهٔ تحویل امضاشده نیست — تحویل ممنوع")
+    return {"dir": str(out_dir),
+            "probe": {"ok": True,
+                      "method": "apksigner-verify + MANIFEST.sha256 + badging",
+                      "sign_verified": True, "badging": v["badging"]}}
 
 
 def _deliver_validate(p: dict, rel: dict) -> dict:
