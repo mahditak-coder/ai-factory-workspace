@@ -17,12 +17,124 @@ async function api(url, opts) {
   let d = null;
   try { d = await r.json(); } catch { /* ignore */ }
   if (!r.ok || (d && d.ok === false)) {
-    throw new Error((d && d.error) || ("HTTP " + r.status));
+    /* AF-23: خطا همراه تشخیص واقعی سرور (diag) و شناسهٔ پیگیری می‌آید */
+    const e = new Error((d && d.error) || ("HTTP " + r.status));
+    if (d) { e.diag = d.diag || null; e.trace = d.trace || ""; }
+    throw e;
   }
   return d;
 }
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+/* ═══════════════ AF-23 (hole C fix): safe minimal Markdown renderer ═══════════════
+ * بدون هیچ وابستگی جدید (قانون مأموریت): رندر واقعی زیرمجموعه‌ای که مدل‌ها
+ * عملاً تولید می‌کنند — کد محصور (با کپی)، سرتیتر، فهرست، جدول، نقل‌قول،
+ * بولد/ایتالیک/کد خطی/لینک. HTML اول escape می‌شود و بعد تبدیل‌ها اجرا
+ * می‌شوند؛ هیچ ورودی‌ای نمی‌تواند مارک‌آپ تزریق کند. */
+function mdInline(s) {
+  return s
+    .replace(/`([^`]+)`/g, '<code class="mdinline">$1</code>')
+    .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
+    .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g,
+             '<a href="$2" target="_blank" rel="noopener">$1</a>');
+}
+
+function mdRender(text) {
+  const lines = String(text ?? "").replace(/\r\n?/g, "\n").split("\n");
+  let out = "", i = 0, para = [];
+  const flushP = () => {
+    if (!para.length) return;
+    out += `<p>${para.map((l) => mdInline(esc(l))).join("<br>")}</p>`;
+    para = [];
+  };
+  while (i < lines.length) {
+    const line = lines[i];
+    const fence = line.match(/^```(\w*)\s*$/);
+    if (fence) {
+      flushP();
+      const lang = fence[1] || "";
+      i++;
+      const code = [];
+      while (i < lines.length && !/^```\s*$/.test(lines[i])) { code.push(lines[i]); i++; }
+      i++;                                    // closing fence (or EOF — both fine)
+      out += `<div class="mdcode"><div class="mdcodebar">` +
+        (lang ? `<span class="mdlang">${esc(lang)}</span>` : "") +
+        `<button type="button" class="mdcopy" title="کپی کد">⧉ کپی کد</button></div>` +
+        `<pre><code>${esc(code.join("\n"))}</code></pre></div>`;
+      continue;
+    }
+    const h = line.match(/^(#{1,6})\s+(.*)/);
+    if (h) {
+      flushP();
+      out += `<div class="mdh mdh${Math.min(h[1].length, 4)}">${mdInline(esc(h[2]))}</div>`;
+      i++; continue;
+    }
+    if (/^\s*\|.+\|\s*$/.test(line) && i + 1 < lines.length &&
+        /^\s*\|[\s:|-]+\|\s*$/.test(lines[i + 1])) {
+      flushP();
+      const splitRow = (r) => r.trim().replace(/^\|/, "").replace(/\|$/, "")
+        .split("|").map((c) => c.trim());
+      const head = splitRow(line);
+      i += 2;
+      const rows = [];
+      while (i < lines.length && /^\s*\|.+\|\s*$/.test(lines[i])) {
+        rows.push(splitRow(lines[i])); i++;
+      }
+      out += `<table class="mdtable"><thead><tr>` +
+        head.map((c) => `<th>${mdInline(esc(c))}</th>`).join("") + `</tr></thead><tbody>` +
+        rows.map((r) => `<tr>${r.map((c) => `<td>${mdInline(esc(c))}</td>`).join("")}</tr>`)
+            .join("") + `</tbody></table>`;
+      continue;
+    }
+    if (/^\s*>\s?/.test(line)) {
+      flushP();
+      const q = [];
+      while (i < lines.length && /^\s*>\s?/.test(lines[i])) {
+        q.push(lines[i].replace(/^\s*>\s?/, "")); i++;
+      }
+      out += `<blockquote class="mdquote">` +
+        q.map((l) => mdInline(esc(l))).join("<br>") + `</blockquote>`;
+      continue;
+    }
+    if (/^\s*[-*+]\s+/.test(line)) {
+      flushP();
+      const items = [];
+      while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) {
+        items.push(lines[i].replace(/^\s*[-*+]\s+/, "")); i++;
+      }
+      out += `<ul class="mdlist">` +
+        items.map((it) => `<li>${mdInline(esc(it))}</li>`).join("") + `</ul>`;
+      continue;
+    }
+    if (/^\s*\d+[.)]\s+/.test(line)) {
+      flushP();
+      const items = [];
+      while (i < lines.length && /^\s*\d+[.)]\s+/.test(lines[i])) {
+        items.push(lines[i].replace(/^\s*\d+[.)]\s+/, "")); i++;
+      }
+      out += `<ol class="mdlist">` +
+        items.map((it) => `<li>${mdInline(esc(it))}</li>`).join("") + `</ol>`;
+      continue;
+    }
+    if (!line.trim()) { flushP(); i++; continue; }
+    para.push(line); i++;
+  }
+  flushP();
+  return out;
+}
+
+/* ═══════════════ AF-23 (hole D fix): honest auto-scroll ═══════════════
+ * اسکرول خودکار فقط وقتی که کاربر نزدیک انتهای گفتگوست؛ اگر در حال مطالعهٔ
+ * پیام‌های قبلی باشد، موقعیت او به‌زور تغییر نمی‌کند. */
+function chatNearBottom() {
+  const box = $("#chat");
+  return box.scrollHeight - box.scrollTop - box.clientHeight < 140;
+}
+function scrollChat(force) {
+  const box = $("#chat");
+  if (force || chatNearBottom()) box.scrollTop = box.scrollHeight;
+}
 const faTime = (ms) => ms ? new Date(ms).toLocaleTimeString("fa-IR") : "—";
 const faDT = (ms) => ms ? new Date(ms).toLocaleString("fa-IR") : "—";
 /* AF-01: زمان صادقانهٔ پیام‌ها — فقط از timestamp واقعی؛ بدون timestamp → «زمان نامشخص» */
@@ -123,6 +235,38 @@ function failBar(msg) {
   el.textContent = "⚠ " + t + " — " + msg;
   el.hidden = false;
 }
+/* ═══════════ AF-23 (part 3): structured honest error display ═══════════
+ * شرح ساده + مرحله + سرویس + کد واقعی + زمان + شناسهٔ پیگیری + اقدام پیشنهادی
+ * + «جزئیات فنی» جمع‌شونده. هرگز کلید/رمز/هدر نشان داده نمی‌شود (سرور هرگز
+ * چنین اطلاعاتی در diag نمی‌فرستد). بدون diag → همان پیام صادقانهٔ ساده. */
+function showError(e, prefix) {
+  const el = $("#errBar");
+  const t = window.AFTime ? AFTime.stampNow() : faTime(Date.now());
+  const d = e && e.diag;
+  if (!d) {
+    el.textContent = "⚠ " + t + " — " + (prefix ? prefix + ": " : "") +
+      ((e && e.message) || "خطا");
+    el.hidden = false;
+    return;
+  }
+  const conf = d.confidence === "احتمالی"
+    ? `<span class="edag-conf">احتمال (نه قطعیت)</span>` : "";
+  el.innerHTML =
+    `<div class="ediag">` +
+    `<div class="ediag-reason">⚠ ${esc(d.reason)} ${conf}</div>` +
+    `<div class="ediag-grid">` +
+    `<span>مرحله:</span><b>${esc(d.stage)}</b>` +
+    `<span>سرویس:</span><b>${esc(d.service)}</b>` +
+    `<span>کد خطا:</span><b>${esc(String(d.code))}${d.tag ? " (" + esc(d.tag) + ")" : ""}</b>` +
+    `<span>زمان:</span><b>${esc(t)}</b>` +
+    `<span>شناسهٔ پیگیری:</span><b class="ediag-trace">${esc(d.trace || (e && e.trace) || "—")}</b>` +
+    `</div>` +
+    `<div class="ediag-sug">اقدام پیشنهادی: ${esc(d.suggestion)}</div>` +
+    `<details class="ediag-tech"><summary>جزئیات فنی</summary>` +
+    `<pre>${esc(d.detail || "—")}</pre></details>` +
+    `</div>`;
+  el.hidden = false;
+}
 function hideError() { $("#errBar").hidden = true; }
 function hidePerm() { const el = $("#permBar"); el.hidden = true; el.innerHTML = ""; }
 function setDetail(htmlOrText, asHTML = false) {
@@ -167,7 +311,7 @@ async function checkOc() {
 /* ═══════════════════ projects / models / sessions ═══════════════════ */
 let project = localStorage.getItem("af.project") || "";
 let sessionId = localStorage.getItem("af.session") || "";
-let lastModel = localStorage.getItem("af.model") || "";
+let lastModel = localStorage.getItem("af.model") || "";   /* سازگاری: اولین انتخاب */
 
 async function loadProjects() {
   const { projects } = await api("/api/projects");
@@ -178,20 +322,96 @@ async function loadProjects() {
   else project = "";
 }
 
+/* ═══════════ AF-23 (part 4): provider/model management ═══════════
+ * منبع حقیقت = /api/oc/models (پیاده‌سازی واقعی OpenCode). هر Provider:
+ * فهرست مدل خودش + مدل انتخابی مستقل خودش (af.model.<provider>).
+ * تعویض Provider فقط «انتخاب» را عوض می‌کند؛ تنظیمات/کلید Provider قبلی
+ * دست‌نخورده می‌ماند (کلیدها هرگز از مرورگر رد نمی‌شوند — سمت OpenCode).
+ * تست اتصال = درخواست کم‌هزینهٔ واقعی با تشخیص صادقانهٔ نتیجه. */
+let ALL_MODELS = [];
+
+function providerModelKey(prov) { return "af.model." + prov; }
+
 async function loadModels() {
   const { models } = await api("/api/oc/models");
-  $("#modelSel").innerHTML = models.map((m) =>
+  ALL_MODELS = models || [];
+  const provs = [...new Set(ALL_MODELS.map((m) => m.providerID))];
+  const provSel = $("#provSel");
+  const cur = provSel.value;
+  provSel.innerHTML = provs.map((p) => `<option value="${esc(p)}">${esc(p)}</option>`).join("");
+  const savedProv = localStorage.getItem("af.provider") || "";
+  const legacy = localStorage.getItem("af.model") || "";
+  const legacyProv = legacy.split("/")[0] || "";
+  const chosen = (cur && provs.includes(cur)) ? cur
+    : (savedProv && provs.includes(savedProv)) ? savedProv
+    : (legacyProv && provs.includes(legacyProv)) ? legacyProv
+    : (provs[0] || "");
+  provSel.value = chosen;
+  fillProviderModels();
+}
+
+function fillProviderModels() {
+  const prov = $("#provSel").value;
+  const sel = $("#modelSel");
+  if (!prov) { sel.innerHTML = ""; $("#modelInfo").textContent = "—"; return; }
+  const legacy = localStorage.getItem("af.model") || "";
+  const saved = localStorage.getItem(providerModelKey(prov)) ||
+    (legacy.split("/")[0] === prov ? legacy : "");
+  const mine = ALL_MODELS.filter((m) => m.providerID === prov);
+  sel.innerHTML = mine.map((m) =>
     `<option value="${esc(m.providerID)}/${esc(m.modelID)}">${esc(m.name)} (${esc(m.modelID)})</option>`).join("");
-  if (lastModel && [...$("#modelSel").options].some((o) => o.value === lastModel)) {
-    $("#modelSel").value = lastModel;
-  }
+  if (saved && [...sel.options].some((o) => o.value === saved)) sel.value = saved;
+  const mid = sel.value;
+  S.selectedModel = mid;
+  $("#modelInfo").textContent = mid ? `ارائه‌دهنده/مدل فعال برای ارسال: ${mid}` : "—";
+  $("#modelBadge").textContent = "مدل: " + (mid.split("/")[1] || mid || "—");
+  $("#modelBadge").className = "wspill st-ok";
+}
+
+function onModelChange() {
+  const prov = $("#provSel").value;
   const mid = $("#modelSel").value;
-  $("#modelInfo").textContent = mid
-    ? `ارائه‌دهنده/مدل فعال برای ارسال: ${mid}` : "—";
-  if (mid && mid !== S.selectedModel) {
-    S.selectedModel = mid;
-    $("#modelBadge").textContent = "مدل: " + (mid.split("/")[1] || mid);
-    $("#modelBadge").className = "wspill st-ok";
+  if (prov) localStorage.setItem("af.provider", prov);
+  if (prov && mid) localStorage.setItem(providerModelKey(prov), mid);
+  localStorage.setItem("af.model", mid);       /* سازگاری با کد موجود */
+  S.selectedModel = mid;
+  $("#modelInfo").textContent = "ارائه‌دهنده/مدل فعال برای ارسال: " + mid;
+  $("#modelBadge").textContent = "مدل: " + (mid.split("/")[1] || mid);
+  $("#modelBadge").className = "wspill st-ok";
+}
+
+/* AF-23: تست اتصال — درخواست کم‌هزینهٔ واقعی («فقط عدد ۱ را برگردان») به یک
+ * نشست موقتی که سرور بعداً حذف می‌کند؛ نتیجه از تشخیص واقعی می‌آید (شبکه/
+ * کلید/مدل/سهمیه/آماده)، نه از حدس. */
+let testBusy = false;
+async function testConnection() {
+  if (testBusy) return;
+  const prov = $("#provSel").value, mid = $("#modelSel").value;
+  const out = $("#testResult");
+  if (!prov || !mid) { out.hidden = false; out.textContent = "ابتدا Provider و مدل را انتخاب کنید"; return; }
+  if (!project) {
+    out.hidden = false;
+    out.textContent = "برای تست اتصال ابتدا پروژه انتخاب کنید (نشست آزمون کوتاه در همان پروژه ساخته می‌شود)";
+    return;
+  }
+  testBusy = true;
+  $("#btnTestModel").disabled = true;
+  out.hidden = false;
+  out.textContent = "🧪 در حال آزمودن اتصال به " + mid + " … (حداکثر ~۶۰ ثانیه)";
+  const t0 = Date.now();
+  try {
+    const r = await api("/api/oc/test-model", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ project, providerID: prov, modelID: mid, timeout_s: 60 }),
+    });
+    out.textContent = "✅ " + (r.reason || "اتصال سالم است") + " — " +
+      ((Date.now() - t0) / 1000).toFixed(1) + " ثانیه · " + (r.model || mid);
+  } catch (e) {
+    out.textContent = "❌ تست اتصال ناموفق — علت واقعی:";
+    showError(e, "تست اتصال");
+  } finally {
+    testBusy = false;
+    $("#btnTestModel").disabled = false;
   }
 }
 
@@ -305,13 +525,13 @@ function renderChat() {
   $("#usage").textContent = "";
 }
 
-function bubble(cls, html) {
+function bubble(cls, html, opts = {}) {
   const div = document.createElement("div");
   div.className = "bubble " + cls;
   div.innerHTML = html;
   $("#chat").appendChild(div);
-  const box = $("#chat");
-  box.scrollTop = box.scrollHeight;
+  /* AF-23 (D): پیام تازهٔ کاربر همیشه دنبال می‌شود؛ بقیه فقط اگر نزدیک انتها باشیم */
+  scrollChat(opts.follow);
   return div;
 }
 
@@ -334,7 +554,8 @@ function renderHistory(messages) {
         html += `<details class="reasoning"><summary>تفکر مدل</summary><pre>${esc(
           reasoning.map((p) => p.text).join("\n"))}</pre></details>`;
       }
-      html += texts.map((p) => `<div class="msgtext">${esc(p.text)}</div>`).join("");
+      /* AF-23 (C): پاسخ با Markdown واقعی رندر می‌شود (کد/جدول/فهرست/سرتیتر) */
+      html += texts.map((p) => `<div class="msgtext">${mdRender(p.text)}</div>`).join("");
       /* AF-01: زمان واقعی ایجاد/تکمیل پیام دستیار (نه زمان رندر صفحه) */
       html += `<div class="meta">پاسخ${esc(m.model ? " · " + m.model : "")}${tok} · ` +
         `<span class="msgtime">${msgTime(m.created)}</span></div>`;
@@ -373,23 +594,32 @@ async function resolveServerState() {
       if (err && err.message) why = err.message +
         (err.retry_after_ms ? ` — تلاش مجدد حدود ${faMin(Math.round(err.retry_after_ms / 1000))} دیگر` : "");
       failBar(`پایان شکست‌خوردهٔ آخرین نوبت (${since} دقیقه پیش) — علت: ${why}`);
+      reloadHistoryAfterTurn();   // AF-23
     } else if (st.outcome === "succeeded") {
       setStatus("ok");
       hideError();
+      reloadHistoryAfterTurn();   // AF-23: بازیابی — متن واقعی آخرین نوبت برمی‌گردد
     } else if (st.outcome === "interrupted") {
       setStatus("cancelled");
+      reloadHistoryAfterTurn();   // AF-23
     } else {
       setStatus("idle");
       hideError();
+      if (S.state !== "idle" || document.querySelector(".bubble.assistant[data-open]")) {
+        reloadHistoryAfterTurn(); // AF-23: نشست تمام‌شده — تاریخچه را با حقیقت سرور هم‌راستا کن
+      }
     }
   } catch (e) {
     setStatus("unknown");
-    failBar("وضعیت نشست: " + e.message);
+    showError(e, "وضعیت نشست");   /* AF-23: علت واقعی (bridge/serve قطع) به‌جای خط خام */
   }
 }
 
 /* ═══════════════════ SSE (live) ═══════════════════ */
 function openEvents() {
+  /* AF-23 (hole A fix): if the stream is already live, KEEP it — closing and
+   * reopening on every send would drop the very events that race the POST. */
+  if (S.es && S.es.readyState === 1) return;
   if (S.es) { S.es.close(); S.es = null; }
   if (!sessionId) return;
   const es = new EventSource("/api/oc/events?session=" + encodeURIComponent(sessionId));
@@ -412,6 +642,7 @@ function onConnectionLost() {
     setStatus("unknown", { detail: "جریان رویداد قطع شد" });
   }
   clearTimeout(S.recoverT);
+  let attempts = 0;
   const poll = async () => {
     try {
       const st = await api("/api/oc/state?session=" + encodeURIComponent(sessionId));
@@ -423,7 +654,14 @@ function onConnectionLost() {
       } else {
         await resolveServerState();          // show true last-turn state
       }
-    } catch { S.recoverT = setTimeout(poll, 4000); }
+    } catch (e) {
+      attempts++;
+      if (attempts === 4) {                  /* AF-23: انتظار بی‌توضیح ممنوع */
+        showError(e, "بازیابی وضعیت");       /* علت واقعی + شناسهٔ پیگیری */
+        setStatus("unknown", { detail: "بازیابی ناموفق — دوباره تلاش می‌کنیم" });
+      }
+      S.recoverT = setTimeout(poll, Math.min(4000 * attempts, 15000));
+    }
   };
   S.recoverT = setTimeout(poll, 2500);
 }
@@ -470,6 +708,34 @@ function closeAssistant() {
   }
 }
 
+/* ═══════════════ AF-23 (hole B fix): reload history at turn end ═══════════════
+ * هر جا نوبت به وضعیت پایانی می‌رسد (موفق/شکست/لغو) یا بازیابی، نتیجهٔ آخرین
+ * نوبت را از حقیقت سرور دوباره می‌خوانیم — متنی که مسابقهٔ SSE یا قطع استریم
+ * از دست داده بود، از تاریخچهٔ واقعی برمی‌گردد (بدون تکرار/بدون حدس).
+ * گارد: اگر نوبتِ تازه‌ای شروع شده باشد، رندر حین اجرا را خراب نمی‌کند. */
+let histReloadT = null;
+function reloadHistoryAfterTurn(delay = 900) {
+  if (histReloadT) clearTimeout(histReloadT);
+  histReloadT = setTimeout(async () => {
+    histReloadT = null;
+    if (!sessionId || S.running) return;       // نوبت تازه فعال شد — دست نزن
+    await loadHistory();
+  }, delay);
+}
+
+/* AF-23 (no endless wait): every 5 s while the UI believes a turn is running,
+ * ask the server for the truth. If the server says the turn is already over
+ * (fast model + SSE race / stream loss), resolve the state and reload the
+ * history — the UI can never sit in "در حال کار…" after the work is done. */
+setInterval(async () => {
+  if (document.hidden || !sessionId || !S.running || S.state === "permission") return;
+  if (S.state === "sending") return;           // هنوز ارسال در جریان است
+  try {
+    const st = await api("/api/oc/state?session=" + encodeURIComponent(sessionId));
+    if (!st.running) await resolveServerState();   // شامل بازخوانی تاریخچه
+  } catch { /* شبکه لرزید — تیک بعدی دوباره چک می‌کند */ }
+}, 5000);
+
 /* ═══════════════ UI-1: کپی پیام‌های دستیار ═══════════════
  * متن واقعی پاسخ کپی می‌شود — بدون meta/آیکون/زمان/دکمه‌ها/تفکر مدل.
  * مسیر ۱: Clipboard API استاندارد (secure context؛ localhost در Chrome امن است)
@@ -477,10 +743,41 @@ function closeAssistant() {
  * شکست واقعی صادقانه اعلام می‌شود؛ موفقیت کاذب ممنوع. */
 function extractMsgText(el) {
   return Array.from(el.querySelectorAll(".msgtext"))
-    .map((n) => n.textContent)
+    .map((n) => {
+      const c = n.cloneNode(true);
+      /* AF-23: نوار کد (زبان/دکمهٔ کپی) جزو متن پاسخ نیست */
+      c.querySelectorAll(".mdcodebar").forEach((b) => b.remove());
+      return c.textContent;
+    })
     .join("\n\n")
     .trim();
 }
+
+/* AF-23 (C): کپی کد از بلوک‌های Markdown — یک listener برای همهٔ دکمه‌ها */
+document.addEventListener("click", async (ev) => {
+  const btn = ev.target.closest("button.mdcopy");
+  if (!btn || btn.dataset.busy) return;
+  const code = btn.closest(".mdcode");
+  if (!code) return;
+  btn.dataset.busy = "1";
+  let res;
+  try { res = await copyToClipboard(code.querySelector("code").textContent); }
+  catch (e) { res = { ok: false, error: e && e.message }; }
+  if (res && res.ok) {
+    btn.textContent = "✓ کپی شد";
+    btn.classList.add("copyok");
+  } else {
+    btn.textContent = "✗ ناموفق";
+    btn.classList.add("copyerr");
+    btn.title = "کپی ناموفق: " + ((res && res.error) || "?");
+  }
+  delete btn.dataset.busy;
+  clearTimeout(btn._copyT);
+  btn._copyT = setTimeout(() => {
+    btn.textContent = "⧉ کپی کد";
+    btn.classList.remove("copyok", "copyerr");
+  }, 1600);
+});
 
 function attachCopy(el) {
   if (!el || el.dataset.copyAttached) return;      // بدون دکمهٔ تکراری
@@ -598,16 +895,19 @@ function handle(evt) {
     setDetail(null);
     S.turnStart = 0;
     $("#elapsed").hidden = true;
+    reloadHistoryAfterTurn();   // AF-23: متن گم‌شده از تاریخچهٔ واقعی برمی‌گردد
   } else if (t === "session.execution.failed") {
     closeAssistant();
     setStatus("failed");
     S.turnStart = 0;
     $("#elapsed").hidden = true;
     failBar("پایان شکست‌خورده مدل — جزئیات در نوار پایین صفحه/تاریخچه");
+    reloadHistoryAfterTurn();   // AF-23
   } else if (t === "session.interrupted" || t === "session.cancelled") {
     closeAssistant();
     setStatus("cancelled");
     S.turnStart = 0;
+    reloadHistoryAfterTurn();   // AF-23
   } else if (t === "session.usage.updated") {
     const u = (evt.data && evt.data.usage) || {};
     $("#usage").textContent =
@@ -621,6 +921,7 @@ function handle(evt) {
     let extra = "";
     if (d.message && /limit|429/i.test(d.message)) { extra = "\nسقف مدل/ارائه‌دهنده است — بعد از رفع محدودیت دوباره تلاش کنید."; }
     failBar("خطای مدل: " + (d.message || JSON.stringify(d).slice(0, 300)) + extra);
+    reloadHistoryAfterTurn();   // AF-23: حتی پس از خطا، بخش دریافت‌شده گم نمی‌شود
   } else if (t.startsWith("session.permission") || evt.permission) {
     setStatus("permission", { detail: "دسترسی لازم است تا ادامه دهد" });
     renderPermission(evt.permission || evt.data);
@@ -651,23 +952,25 @@ function appendModelText(t, evt, isDelta) {
   if (!delta) return;
   const el = assistantShell();
   const isReason = t.startsWith("session.reasoning");
-  let zone = null;
   if (isReason) {
-    zone = el.querySelector("details.reasoning");
+    let zone = el.querySelector("details.reasoning");
     if (!zone) {
       zone = document.createElement("details");
       zone.className = "reasoning";
       zone.innerHTML = "<summary>تفکر مدل</summary><pre></pre>";
       el.prepend(zone);
     }
-  } else if (t === "session.text.delta") {
-    zone = el.querySelector(".out");
+    const pre = zone.querySelector("pre");
+    pre.textContent += delta;
+  } else {
+    /* AF-23 (C): متن زنده در بافر واقعی نگه داشته می‌شود و هر بار از نو با
+     * Markdown رندر می‌شود — بدون ازدست‌رفتن هیچ قطعه‌ای، بدون تکرار. */
+    el._raw = (el._raw || "") + delta;
+    let zone = el.querySelector(".out");
     if (!zone) { zone = document.createElement("div"); zone.className = "out msgtext"; el.appendChild(zone); }
+    zone.innerHTML = mdRender(el._raw);
   }
-  if (isReason && isDelta) { const pre = zone.querySelector("pre"); if (pre) pre.textContent += delta; }
-  else if (isDelta && zone) zone.textContent += delta;
-  const box = $("#chat");
-  box.scrollTop = box.scrollHeight;
+  scrollChat(false);          /* AF-23 (D): فقط وقتی کاربر نزدیک انتهاست */
 }
 
 /* ═══════════════════ permissions ═══════════════════ */
@@ -702,6 +1005,11 @@ function renderPermission(p) {
 /* ═══════════════════ sending ═══════════════════ */
 async function send(ev) {
   ev.preventDefault();
+  /* AF-23: جلوگیری از ارسال تکراری ناخواسته — تا وقتی نوبت واقعی در جریان است،
+   * فرم ارسال جدید را نمی‌پذیرد (کاربر می‌تواند اول «لغو» بزند). */
+  if (S.running || S.state === "sending") {
+    return failBar("نوبت قبلی هنوز در جریان است — اول لغو کنید یا منتظر پایان بمانید");
+  }
   if (!sessionId) return failBar("نشستی انتخاب نشده است");
   const input = $("#msgInput");
   const text = input.value.trim();
@@ -709,12 +1017,18 @@ async function send(ev) {
   const model = $("#modelSel").value;
   /* AF-01: پیام کاربر با وضعیت «زمان نامشخص» شروع می‌شود؛ پس از ثبت سرور،
    * زمان واقعی ذخیره‌شده جای‌گذاری می‌شود (نه زمان جعلیِ همین لحظه) */
-  const userMsg = bubble("user", liveUserMeta() + `<div class="msgtext">${esc(text)}</div>`);
+  const userMsg = bubble("user", liveUserMeta() + `<div class="msgtext">${esc(text)}</div>`,
+    { follow: true });   /* AF-23 (D): پیام تازهٔ خود کاربر همیشه دنبال می‌شود */
   attachCopy(userMsg);
   input.value = "";
   /* #1 fresh status for the new run */
   beginTurn();
   setStatus("sending");
+  /* AF-23 (hole A fix): the event stream is connected BEFORE the prompt is
+   * submitted — the old order (SSE after the POST response) let a fast model
+   * finish the whole turn before any SSE existed, so every delta AND the
+   * end-of-turn event were lost: the UI stayed "در حال کار…" forever. */
+  openEvents();
   try {
     const res = await api("/api/oc/message", {
       method: "POST", headers: { "Content-Type": "application/json" },
@@ -732,7 +1046,7 @@ async function send(ev) {
     if (span && !span.dataset.synced) { span.dataset.synced = "1"; span.textContent = "زمان نامشخص (ارسال ناموفق)"; }
     setStatus("idle", { detail: "ارسال ناموفق" });
     S.turnStart = 0;
-    failBar("ارسال: " + e.message);
+    showError(e, "ارسال");   /* AF-23: تشخیص واقعی + شناسهٔ پیگیری، نه یک خط خام */
   }
 }
 
@@ -751,7 +1065,7 @@ async function abortRun() {
       setDetail("سرور تأیید کرد: نشست در حال اجرا نبود.");
       await resolveServerState();
     }
-  } catch (e) { failBar("لغو: " + e.message); }
+  } catch (e) { showError(e, "لغو"); }
 }
 
 /* ═══════════════════ project tools panel (real APIs) ═══════════════════ */
@@ -1090,15 +1404,14 @@ $("#sessSel").addEventListener("change", async (e) => {
 $("#btnNew").addEventListener("click", newSession);
 $("#btnNewProj").addEventListener("click", newProject);
 $("#btnHistory").addEventListener("click", showHistory);
+$("#btnTestModel").addEventListener("click", testConnection);   /* AF-23 */
 $("#btnAbort").addEventListener("click", abortRun);
 $("#msgForm").addEventListener("submit", send);
-$("#modelSel").addEventListener("change", () => {
-  lastModel = $("#modelSel").value;
-  localStorage.setItem("af.model", lastModel);
-  $("#modelInfo").textContent = "ارائه‌دهنده/مدل فعال برای ارسال: " + lastModel;
-  $("#modelBadge").textContent = "مدل: " + (lastModel.split("/")[1] || lastModel);
-  $("#modelBadge").className = "wspill st-ok";
+$("#provSel").addEventListener("change", () => {
+  localStorage.setItem("af.provider", $("#provSel").value);
+  fillProviderModels();     /* AF-23: مدلِ ذخیره‌شدهٔ همین Provider برمی‌گردد */
 });
+$("#modelSel").addEventListener("change", onModelChange);
 $("#modelVariant").addEventListener("change", () => {
   localStorage.setItem("af.variant", $("#modelVariant").value);
 });

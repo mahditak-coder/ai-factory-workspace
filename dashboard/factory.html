@@ -18,16 +18,24 @@
   </div>
 </header>
 
+<!-- AF-23: نوار وضعیت ضروری — سلامت سیستم، موتور مدل، وظایف، دسترسی سریع گفتگو -->
+<div id="afStrip" class="af-strip" aria-label="وضعیت ضروری Factory">در حال بارگذاری وضعیت…</div>
+
 <nav class="tabs" id="tabs">
   <button data-t="projects" class="tab active">پروژه‌ها</button>
   <button data-t="pipeline" class="tab">تولید</button>
   <button data-t="files" class="tab">فایل‌ها</button>
   <button data-t="runs" class="tab">اجرا</button>
   <button data-t="tests" class="tab">آزمایش</button>
-  <button data-t="export" class="tab">خروجی</button>
-  <button data-t="android" class="tab">اندروید</button>
-  <button data-t="deploy" class="tab">استقرار</button>
-  <button data-t="settings" class="tab">تنظیمات</button>
+  <details class="moretabs">
+    <summary class="tab" title="بخش‌های کم‌استفاده">بیشتر ▾</summary>
+    <div class="morewrap">
+      <button data-t="export" class="tab">خروجی</button>
+      <button data-t="android" class="tab">اندروید</button>
+      <button data-t="deploy" class="tab">استقرار</button>
+      <button data-t="settings" class="tab">تنظیمات</button>
+    </div>
+  </details>
 </nav>
 
 <main>

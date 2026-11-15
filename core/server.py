@@ -261,9 +261,21 @@ class Handler(BaseHTTPRequestHandler):
         except BrokenPipeError:
             pass
 
-    def _error(self, status: int, message: str, errors: list | None = None) -> None:
-        log.error("HTTP %s %s -> %s: %s", self.command, self.path, status, message)
-        body = {"ok": False, "error": message}
+    def _error(self, status: int, message: str, errors: list | None = None,
+               stage: str = "", tag: str = "") -> None:
+        import secrets as _secrets
+        from core import errreason
+        trace = "af-" + _secrets.token_hex(4)
+        diag = None
+        if stage:          # oc/chat-path errors get a full honest diagnosis
+            diag = errreason.explain(status, message, tag=tag, stage=stage)
+        safe = errreason.redact(message)
+        log.error("HTTP %s %s -> %s: %s [trace=%s]", self.command, self.path,
+                  status, safe, trace)
+        body = {"ok": False, "error": message, "trace": trace}
+        if diag:
+            diag["trace"] = trace
+            body["diag"] = diag
         if errors:
             body["errors"] = errors
         self._json(body, status)
@@ -495,7 +507,7 @@ class Handler(BaseHTTPRequestHandler):
         except FileNotFoundError as exc:
             self._error(404, str(exc))
         except OcError as exc:
-            self._error(exc.status, exc.message)
+            self._error(exc.status, exc.message, stage="opencode")
         except Exception as exc:  # noqa: BLE001  (log full detail)
             log.exception("unhandled GET error")
             self._error(500, f"internal error: {exc}")
@@ -511,6 +523,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._api_oc_session_create()
             elif route == "/api/oc/message":
                 self._api_oc_message()
+            elif route == "/api/oc/test-model":
+                self._api_oc_test_model()
             elif route == "/api/oc/interrupt":
                 self._api_oc_interrupt()
             elif route == "/api/oc/permission":
@@ -615,7 +629,7 @@ class Handler(BaseHTTPRequestHandler):
         except FileExistsError as exc:
             self._error(409, str(exc))
         except OcError as exc:
-            self._error(exc.status, exc.message)
+            self._error(exc.status, exc.message, stage="opencode")
         except Exception as exc:  # noqa: BLE001
             log.exception("unhandled POST error")
             self._error(500, f"internal error: {exc}")
@@ -743,7 +757,9 @@ class Handler(BaseHTTPRequestHandler):
         try:
             st = opencode_bridge.state(session)
         except OcError as exc:
-            self._error(exc.code, exc.message)
+            # AF-23: exc.code didn't exist on OcError (proven real bug) — any
+            # bridge error during a state poll crashed into a confusing 500.
+            self._error(exc.status, exc.message, stage="state")
             return
         if "/projects/" not in st.get("directory", ""):
             raise PermissionError("session outside projects/ is not accessible")
@@ -759,8 +775,22 @@ class Handler(BaseHTTPRequestHandler):
         self._json({"ok": True, "permissions": opencode_bridge.permissions(session)})
 
     def _api_oc_events(self, q: dict) -> None:
-        """SSE proxy: stream live OpenCode events for ONE session only."""
+        """SSE proxy: stream live OpenCode events for ONE session only.
+
+        AF-23 (hole E, proven): the old `urlopen(timeout=30)` killed the
+        whole stream whenever the model stayed silent 30 s (long tool run /
+        long reasoning) — the browser flipped to unknown mid-turn. Now the
+        upstream read timeout is only a liveness check: on timeout or an
+        upstream close we reconnect and keep the browser stream alive with
+        SSE comment heartbeats. A hard per-connection cap still exists so
+        no proxy thread lives forever; the browser EventSource reconnects
+        transparently and the turn-end history reload (hole B fix) closes
+        any text gap honestly.
+        """
+        import socket as _socket
         from core import opencode_bridge
+        from http.client import IncompleteRead
+        from urllib.error import URLError
         from urllib.request import Request, urlopen
         session = q.get("session") or ""
         if not session.startswith("ses_") or "/" in session:
@@ -769,7 +799,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             opencode_bridge.ensure_running()
         except OcError as exc:
-            self._error(exc.status, exc.message)
+            self._error(exc.status, exc.message, stage="events")
             return
         token = opencode_bridge.load_token()
         req = Request(OC_BASE_URL + "/api/event")
@@ -780,44 +810,74 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Connection", "close")
         self.end_headers()
         forwarded = 0
+        reconnects = 0
+        upstream_deadline = time.time() + 1800.0   # hard cap: 30 min per browser connection
         try:
             self.wfile.write(b"data: {\"ok\": true, \"proxy\": \"ai-factory\"}\n\n")
             self.wfile.flush()
-            with urlopen(req, timeout=30) as upstream:
-                buffer = b""
-                while True:
-                    chunk = upstream.read(4096)
-                    if not chunk:
-                        break
-                    buffer += chunk
-                    while b"\n" in buffer:
-                        line, buffer = buffer.split(b"\n", 1)
-                        text = line.decode("utf-8", errors="replace").strip()
-                        if not text.startswith("data:"):
-                            continue
-                        try:
-                            evt = json.loads(text[5:].strip())
-                        except ValueError:
-                            continue
-                        if not (evt.get("type") or "").startswith("session."):
-                            continue
-                        data = evt.get("data") or {}
-                        if data.get("sessionID") != session:
-                            continue
-                        keep = {"type": evt["type"], "data": data}
-                        perm = opencode_bridge.permission_event_data(evt)
-                        if perm is not None:
-                            keep["permission"] = perm
-                        body = ("data: " + json.dumps(keep, ensure_ascii=False) + "\n\n").encode("utf-8")
-                        self.wfile.write(body)
-                        self.wfile.flush()
-                        forwarded += 1
+            while time.time() < upstream_deadline:
+                try:
+                    with urlopen(req, timeout=15) as upstream:
+                        buffer = b""
+                        while True:
+                            chunk = upstream.read(4096)
+                            if not chunk:
+                                break      # upstream closed cleanly → reconnect below
+                            buffer += chunk
+                            while b"\n" in buffer:
+                                line, buffer = buffer.split(b"\n", 1)
+                                text = line.decode("utf-8", errors="replace").strip()
+                                if not text.startswith("data:"):
+                                    continue
+                                try:
+                                    evt = json.loads(text[5:].strip())
+                                except ValueError:
+                                    continue
+                                if not (evt.get("type") or "").startswith("session."):
+                                    continue
+                                data = evt.get("data") or {}
+                                if data.get("sessionID") != session:
+                                    continue
+                                keep = {"type": evt["type"], "data": data}
+                                perm = opencode_bridge.permission_event_data(evt)
+                                if perm is not None:
+                                    keep["permission"] = perm
+                                body = ("data: " + json.dumps(keep, ensure_ascii=False) + "\n\n").encode("utf-8")
+                                self.wfile.write(body)
+                                self.wfile.flush()
+                                forwarded += 1
+                except IncompleteRead:
+                    pass               # upstream cut mid-stream → reconnect below (seen in real logs)
+                except (_socket.timeout, TimeoutError):
+                    pass               # 15 s without upstream data → liveness ping below
+                except (BrokenPipeError, ConnectionError):
+                    raise              # browser side is gone — exit the whole proxy
+                except OSError:
+                    raise              # browser socket errors are not reconnectable
+                except URLError as exc:
+                    if isinstance(getattr(exc, "reason", None), (_socket.timeout, TimeoutError)):
+                        pass           # same liveness case, wrapped by URLError
+                    else:
+                        raise
+                if reconnects >= 120:  # never loop forever even if serve keeps dying
+                    giveup = json.dumps({"type": "proxy.giveup", "data": {
+                        "message": "بازپذیری مکرر upstream — جریان بسته شد"}}, ensure_ascii=False)
+                    self.wfile.write(("data: " + giveup + "\n\n").encode("utf-8"))
+                    self.wfile.flush()
+                    break
+                reconnects += 1
+                try:
+                    self.wfile.write(b": keepalive\n\n")
+                    self.wfile.flush()
+                except (BrokenPipeError, ConnectionError, OSError):
+                    return
         except (BrokenPipeError, ConnectionError, OSError):
             pass  # browser closed the stream — expected
         except Exception as exc:  # noqa: BLE001
             log.error("sse proxy for %s failed: %s", session, exc)
         finally:
-            log.info("sse proxy closed session=%s forwarded=%s", session, forwarded)
+            log.info("sse proxy closed session=%s forwarded=%s reconnects=%s",
+                     session, forwarded, reconnects)
             self.close_connection = True
 
     def _api_oc_session_create(self) -> None:
@@ -847,6 +907,33 @@ class Handler(BaseHTTPRequestHandler):
             return
         result = opencode_bridge.prompt(project, session, text, model or None)
         self._json({"ok": True, **result})
+
+    def _api_oc_test_model(self) -> None:
+        """AF-23: low-cost provider connection test with honest diagnosis."""
+        from core import opencode_bridge
+        data = self._read_json()
+        if data is None:
+            self._error(400, "بدنهٔ درخواست نامعتبر")
+            return
+        project = str(data.get("project", ""))
+        provider_id = str(data.get("providerID", "")).strip()
+        model_id = str(data.get("modelID", "")).strip()
+        from core.paths import project_name_valid
+        if not project_name_valid(project):
+            raise PermissionError("invalid project name")
+        if not provider_id or not model_id:
+            self._error(400, "providerID و modelID لازم است")
+            return
+        try:
+            res = opencode_bridge.test_model(project, provider_id, model_id,
+                                             timeout_s=int(data.get("timeout_s") or 60))
+        except OcError as exc:
+            self._error(exc.status, exc.message, stage="test-connection",
+                        tag=exc.tag)
+            return
+        log.info("provider test ok: %s/%s (%sms)", provider_id, model_id,
+                 res.get("elapsed_ms"))
+        self._json({"ok": True, **res})
 
     def _api_oc_interrupt(self) -> None:
         from core import opencode_bridge

@@ -921,3 +921,37 @@ $("#btnRefresh").addEventListener("click", () => {
   const p = currentProject();
   if (p) { try { await openProjectDetail(p); } catch { /* ignore */ } }
 })();
+
+/* ═══════════ AF-23: نوار وضعیت ضروری صفحهٔ اول ═══════════
+ * در دید اول فقط: سلامت سیستم، موتور مدل + مدل فعال، وظایف در حال اجرا،
+ * و دسترسی واضح به گفتگو. جزئیات فنی در تب‌های خودشان می‌ماند (حذف نشده‌اند). */
+(async () => {
+  const st = $("#afStrip");
+  if (!st) return;
+  const pill = (txt, cls) => `<span class="strip-pill ${cls || ""}">${esc(txt)}</span>`;
+  let html = "";
+  try {
+    const h = await api("/api/health");
+    html += pill("✅ سیستم سالم · v" + (h.version || "?"), "sp-ok");
+  } catch {
+    html += pill("❌ سرور اصلی پاسخ نمی‌دهد", "sp-bad");
+  }
+  try {
+    const { opencode } = await api("/api/oc/status");
+    const model = localStorage.getItem("af.model") || "";
+    html += pill(
+      (opencode.running ? "🤖 موتور مدل فعال" : "⚠ موتور مدل راه‌اندازی می‌شود…") +
+      (model ? " · " + model : ""),
+      opencode.running ? "sp-ok" : "sp-warn");
+  } catch {
+    html += pill("⚠ موتور اجرای مدل در دسترس نیست", "sp-bad");
+  }
+  try {
+    const { tasks } = await api("/api/tasks");
+    const running = (tasks || []).filter((t) => t.state === "running").length;
+    html += pill(running ? `⚙ ${running} وظیفهٔ در حال اجرا` : "⚙ بدون وظیفهٔ در حال اجرا",
+      running ? "sp-warn" : "sp-idle");
+  } catch { /* وظایف اختیاری‌اند — حذف این پیل، خطا نیست */ }
+  html += `<a class="strip-link" href="/workspace.html">💬 گفتگو با مدل →</a>`;
+  st.innerHTML = html;
+})();

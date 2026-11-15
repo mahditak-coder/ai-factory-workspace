@@ -273,9 +273,90 @@ def _session_location(session_id: str) -> str | None:
     return ((info.get("data") or {}).get("location") or {}).get("directory")
 
 
+def _classify_provider_failure(etype: str, message: str) -> int:
+    hay = f"{etype} {message}".lower()
+    if any(w in hay for w in ("auth", "api key", "apikey", "unauthorized", "permission")):
+        return 401
+    if any(w in hay for w in ("credit", "insufficient", "billing", "payment")):
+        return 402
+    if any(w in hay for w in ("quota", "rate", "limit", "429", "exceeded")):
+        return 429
+    if any(w in hay for w in ("model", "unknown", "not found", "invalid")):
+        return 404
+    if "timeout" in hay or "timed out" in hay:
+        return 504
+    return 502
+
+
+def test_model(project: str, provider_id: str, model_id: str,
+               timeout_s: int = 60) -> dict:
+    """AF-23 (part 4): low-cost provider connection test with HONEST
+    classification. Sends a tiny prompt ("فقط عدد ۱ را برگردان") to a
+    dedicated throwaway session (deleted afterwards), then classifies the
+    real outcome: ok / network / auth / quota / model / timeout."""
+    started = time.time()
+    ensure_running()
+    _project_dir(project)                      # validates the project name/path
+    models()                                   # cheap list; membership checked below
+    available = {m.get("modelID") or m.get("id")
+                 for m in models() if (m.get("providerID") == provider_id
+                                       and m.get("enabled", True))}
+    if model_id not in available:
+        raise OcError(404, f"مدل «{model_id}» در فهرست فعال Provider «{provider_id}» موجود نیست")
+    sess = create_session(project, "تست اتصال Provider")
+    sid = sess["id"]
+    try:
+        prompt(project, sid, "تست اتصال. فقط عدد ۱ را برگردان.",
+               model=f"{provider_id}/{model_id}")
+        deadline = time.time() + timeout_s
+        while time.time() < deadline:
+            st = state(sid)
+            if st.get("running"):
+                time.sleep(1.5)
+                continue
+            if st.get("outcome") == "succeeded":
+                # AF-23 (proven real): OpenCode can answer with a DIFFERENT
+                # model than requested (it used to silently ignore overrides)
+                # — the test must verify the model that ACTUALLY answered.
+                answered = None
+                try:
+                    h = history(sid)
+                    a = [m for m in (h.get("messages") or [])
+                         if m.get("type") == "assistant"]
+                    if a:
+                        answered = ((a[0].get("model") or {}).get("id")
+                                    if isinstance(a[0].get("model"), dict)
+                                    else a[0].get("model"))
+                except OcError:
+                    pass
+                if answered and model_id not in str(answered):
+                    raise OcError(409,
+                                  f"مدل «{model_id}» اعمال نشد — Provider با مدل "
+                                  f"«{answered}» پاسخ داد")
+                return {"ok": True,
+                        "reason": "Provider پاسخ می‌دهد و آماده استفاده است",
+                        "elapsed_ms": int((time.time() - started) * 1000),
+                        "model": f"{provider_id}/{model_id}",
+                        "answered_by": answered or ""}
+            le = st.get("last_error") or {}
+            msg = le.get("message") or ""
+            etype = (le.get("type") or "").lower()
+            raise OcError(_classify_provider_failure(etype, msg),
+                          msg or "Provider پاسخ موفقی نداد", tag=etype)
+        raise OcError(504, "Provider در زمان تعیین‌شده پاسخ نداد")
+    finally:
+        delete_session(sid)
+
+
 def set_session_model(session_id: str, provider_id: str, model_id: str) -> None:
+    # AF-23 (proven real): OpenCode v2.2.6 requires this exact shape
+    # {"model": {"id": ..., "providerID": ...}} — and the per-turn
+    # "model" key in the PROMPT body is silently ignored (a turn requested
+    # with glm answered with the session's deepseek). So switching models
+    # happens HERE: the session model is the single source of truth.
     _request("POST", f"/api/session/{urllib.parse.quote(session_id)}/model",
-             body={"model": {"providerID": provider_id, "modelID": model_id}}, timeout=15)
+             body={"model": {"id": model_id, "providerID": provider_id}},
+             timeout=15)
 
 
 def prompt(project: str, session_id: str, text: str, model: str | None = None,
@@ -323,7 +404,16 @@ def prompt(project: str, session_id: str, text: str, model: str | None = None,
     if model and "/" in model:
         prov, _, mid = model.partition("/")
         if prov and mid:
-            body["model"] = {"providerID": prov, "modelID": mid}
+            # AF-23 (proven real): OpenCode v2.2.6 IGNORES a per-turn "model"
+            # in the prompt body — the session model is what actually runs.
+            # So the requested model is set on the session first (the UI
+            # selection then truly applies to this and subsequent turns).
+            try:
+                set_session_model(session_id, prov, mid)
+            except OcError as exc:
+                raise OcError(exc.status,
+                              f"اعمال مدل «{model}» روی نشست انجام نشد: {exc.message}",
+                              tag=exc.tag)
     resp = _request("POST", f"/api/session/{urllib.parse.quote(session_id)}/prompt",
                     body=body, timeout=30)
     msg = resp["data"]
