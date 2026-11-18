@@ -1,0 +1,12 @@
+{
+  "product": "معلم من",
+  "package": "ir.moallem.app",
+  "version_name": "1.1.0",
+  "version_code": 10100,
+  "artifact": "app-release.apk",
+  "signing_identity": "CN=ir.moallem.app Release, O=AI-Factory Product",
+  "signed_schemes": ["v2", "v3"],
+  "rights_note": "بستهٔ قابلتوزیع فاقد متن کاملbook فاقد مجوز است؛ فقط metadata و محتوای تألیفی دارد",
+  "public_release_status": "NOT READY — نیاز به VPS/دامنه/HTTPS/مجوزbook/داوری انسانی",
+  "generated_by": "AF-MOALLEM-20 final safe release"
+}
