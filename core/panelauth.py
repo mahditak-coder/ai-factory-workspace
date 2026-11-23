@@ -28,6 +28,8 @@ import time
 from hashlib import pbkdf2_hmac
 from pathlib import Path
 
+import core.config as config
+
 SESSION_COOKIE = "panel_session"
 CSRF_COOKIE = "panel_csrf"
 CSRF_HEADER = "X-Panel-CSRF"
@@ -38,7 +40,9 @@ LOCK_WINDOW = 15 * 60          # failure window
 LOCK_MAX_FAILS = 5
 PBKDF2_ITERATIONS = 150_000
 
-_ADMIN_FILE = Path(__file__).resolve().parent.parent / "data" / "panel_admin.json"
+# AF-26 — derive from the (possibly isolated) project root so tests never
+# touch the live credential store.
+_ADMIN_FILE = config.PROJECT_ROOT / "data" / "panel_admin.json"
 
 _lock = threading.RLock()
 _sessions: dict[str, dict] = {}        # token -> {exp, csrf}

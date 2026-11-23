@@ -4,13 +4,18 @@ All paths are resolved relative to the project root so the app can never
 escape the AI-Factory directory. Listening is restricted to localhost.
 """
 
+import os
 from pathlib import Path
 
 APP_NAME = "AI Factory"
 APP_VERSION = "0.4.0"
 
-# Project root = parent of this package directory
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
+# AF-26 — an isolated root for reproducible, non-destructive tests.  When this
+# variable is set BEFORE the process imports core, every derived path (data/,
+# projects/, logs/, exports/, ...) points into that temporary tree.  Normal
+# operation (variable absent) is unchanged.
+_TEST_ROOT = os.environ.get("AI_FACTORY_TEST_ROOT") or ""
+PROJECT_ROOT = Path(_TEST_ROOT).resolve() if _TEST_ROOT else Path(__file__).resolve().parent.parent
 
 # Directory layout
 CORE_DIR = PROJECT_ROOT / "core"

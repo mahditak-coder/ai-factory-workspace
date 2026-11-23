@@ -1,0 +1,332 @@
+{
+ "generated": "2026-11-23T08:14:03",
+ "isolation_root": "/data/data/com.termux/files/usr/tmp/opencode/af26-core-_e59m_nr",
+ "status_model": [
+  "PASS",
+  "FAIL",
+  "SKIP",
+  "NOT TESTED",
+  "BLOCKED"
+ ],
+ "note": "SKIP never counted as PASS; all required checks must PASS",
+ "summary": {
+  "status": "PASS",
+  "passed": true,
+  "total": 38,
+  "counts": {
+   "PASS": 38,
+   "FAIL": 0,
+   "SKIP": 0,
+   "NOT TESTED": 0,
+   "BLOCKED": 0
+  },
+  "required": 38,
+  "duration_s": 2.003
+ },
+ "results": [
+  {
+   "status": "PASS",
+   "name": "test_declared_contract_is_read_from_project (core.tests.test_af21_25.AF21DeclaredContractTest.test_declared_contract_is_read_from_project)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:02"
+  },
+  {
+   "status": "PASS",
+   "name": "test_model_instruction_requires_declared_contract (core.tests.test_af21_25.AF21DeclaredContractTest.test_model_instruction_requires_declared_contract)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:02"
+  },
+  {
+   "status": "PASS",
+   "name": "test_android_pipeline_uses_its_own_stage_runner (core.tests.test_af21_25.AF22AndroidRoutingTest.test_android_pipeline_uses_its_own_stage_runner)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:02"
+  },
+  {
+   "status": "PASS",
+   "name": "test_error_reasoning_classifies_and_redacts (core.tests.test_af21_25.AF23SwitchAndDiagnosisTest.test_error_reasoning_classifies_and_redacts)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:02"
+  },
+  {
+   "status": "PASS",
+   "name": "test_model_switch_payload_is_the_real_oc_shape (core.tests.test_af21_25.AF23SwitchAndDiagnosisTest.test_model_switch_payload_is_the_real_oc_shape)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:02"
+  },
+  {
+   "status": "PASS",
+   "name": "test_factory_root_repo_is_blocked (core.tests.test_af21_25.AF25GitGuardTest.test_factory_root_repo_is_blocked)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:02"
+  },
+  {
+   "status": "PASS",
+   "name": "test_local_bare_remote_roundtrip_is_evidence_not_mock (core.tests.test_af21_25.AF25GitGuardTest.test_local_bare_remote_roundtrip_is_evidence_not_mock)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:02"
+  },
+  {
+   "status": "PASS",
+   "name": "test_delete_without_session_is_denied (core.tests.test_c1_auth.MutationAuthTest.test_delete_without_session_is_denied)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:02"
+  },
+  {
+   "status": "PASS",
+   "name": "test_public_health_still_works (core.tests.test_c1_auth.MutationAuthTest.test_public_health_still_works)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:02"
+  },
+  {
+   "status": "PASS",
+   "name": "test_put_with_valid_session_and_csrf_writes_real_file (core.tests.test_c1_auth.MutationAuthTest.test_put_with_valid_session_and_csrf_writes_real_file)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:02"
+  },
+  {
+   "status": "PASS",
+   "name": "test_put_with_valid_session_but_wrong_csrf_is_denied (core.tests.test_c1_auth.MutationAuthTest.test_put_with_valid_session_but_wrong_csrf_is_denied)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:02"
+  },
+  {
+   "status": "PASS",
+   "name": "test_put_without_session_is_denied_and_does_not_write (core.tests.test_c1_auth.MutationAuthTest.test_put_without_session_is_denied_and_does_not_write)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:02"
+  },
+  {
+   "status": "PASS",
+   "name": "test_approve_after_gate_is_published_clears_the_hold (core.tests.test_c3_gate.PlanGateRaceTest.test_approve_after_gate_is_published_clears_the_hold)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:03"
+  },
+  {
+   "status": "PASS",
+   "name": "test_approve_before_gate_is_published_is_rejected_then_retry_works (core.tests.test_c3_gate.PlanGateRaceTest.test_approve_before_gate_is_published_is_rejected_then_retry_works)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:03"
+  },
+  {
+   "status": "PASS",
+   "name": "test_reject_is_terminal_and_cancels_task (core.tests.test_c3_gate.PlanGateRaceTest.test_reject_is_terminal_and_cancels_task)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:03"
+  },
+  {
+   "status": "PASS",
+   "name": "test_expired_token_is_rejected (core.tests.test_core_units.ConfirmationStoreTest.test_expired_token_is_rejected)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:03"
+  },
+  {
+   "status": "PASS",
+   "name": "test_single_use_project_binding_expiry (core.tests.test_core_units.ConfirmationStoreTest.test_single_use_project_binding_expiry)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:03"
+  },
+  {
+   "status": "PASS",
+   "name": "test_importable_true_and_false (core.tests.test_core_units.DependencyProbeTest.test_importable_true_and_false)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:03"
+  },
+  {
+   "status": "PASS",
+   "name": "test_requirements_status_three_states (core.tests.test_core_units.DependencyProbeTest.test_requirements_status_three_states)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:03"
+  },
+  {
+   "status": "PASS",
+   "name": "test_root_isolated_when_env_set (core.tests.test_core_units.IsolationTest.test_root_isolated_when_env_set)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:03"
+  },
+  {
+   "status": "PASS",
+   "name": "test_context_is_bounded_and_filters_secrets (core.tests.test_core_units.MemoryBudgetTest.test_context_is_bounded_and_filters_secrets)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:03"
+  },
+  {
+   "status": "PASS",
+   "name": "test_project_names_boundaries (core.tests.test_core_units.PathSafetyTest.test_project_names_boundaries)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:03"
+  },
+  {
+   "status": "PASS",
+   "name": "test_resolve_safe_blocks_escape_and_absolute (core.tests.test_core_units.PathSafetyTest.test_resolve_safe_blocks_escape_and_absolute)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:03"
+  },
+  {
+   "status": "PASS",
+   "name": "test_manifest_tamper_is_detected (core.tests.test_core_units.ReleaseVerificationTest.test_manifest_tamper_is_detected)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:03"
+  },
+  {
+   "status": "PASS",
+   "name": "test_all_five_statuses_are_distinct (core.tests.test_status.StatusSemanticsTest.test_all_five_statuses_are_distinct)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:03"
+  },
+  {
+   "status": "PASS",
+   "name": "test_all_pass_is_the_only_pass (core.tests.test_status.StatusSemanticsTest.test_all_pass_is_the_only_pass)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:03"
+  },
+  {
+   "status": "PASS",
+   "name": "test_empty_is_not_tested (core.tests.test_status.StatusSemanticsTest.test_empty_is_not_tested)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:03"
+  },
+  {
+   "status": "PASS",
+   "name": "test_fail_wins_over_everything (core.tests.test_status.StatusSemanticsTest.test_fail_wins_over_everything)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:03"
+  },
+  {
+   "status": "PASS",
+   "name": "test_not_tested_and_blocked_are_not_pass (core.tests.test_status.StatusSemanticsTest.test_not_tested_and_blocked_are_not_pass)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:03"
+  },
+  {
+   "status": "PASS",
+   "name": "test_optional_skip_does_not_block_pass (core.tests.test_status.StatusSemanticsTest.test_optional_skip_does_not_block_pass)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:03"
+  },
+  {
+   "status": "PASS",
+   "name": "test_recorder_classifies_signals_and_legacy_skip_string (core.tests.test_status.StatusSemanticsTest.test_recorder_classifies_signals_and_legacy_skip_string)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:03"
+  },
+  {
+   "status": "PASS",
+   "name": "test_skip_never_yields_overall_pass (core.tests.test_status.StatusSemanticsTest.test_skip_never_yields_overall_pass)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:03"
+  },
+  {
+   "status": "PASS",
+   "name": "panel.js/setup-overlay-created",
+   "detail": "first-run overlay",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:03"
+  },
+  {
+   "status": "PASS",
+   "name": "panel.js/setup-repeat-field-visible",
+   "detail": "hidden=false",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:03"
+  },
+  {
+   "status": "PASS",
+   "name": "panel.js/setup-posts-init",
+   "detail": "{\"password\":\"AF26-Strong-Passphrase-123\"}",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:03"
+  },
+  {
+   "status": "PASS",
+   "name": "panel.js/setup-no-password-mismatch",
+   "detail": "",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:03"
+  },
+  {
+   "status": "PASS",
+   "name": "panel.js/login-overlay-after-401",
+   "detail": "recovery overlay",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:03"
+  },
+  {
+   "status": "PASS",
+   "name": "panel.js/401-recovered-no-hang",
+   "detail": "status=200",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:03"
+  }
+ ]
+}

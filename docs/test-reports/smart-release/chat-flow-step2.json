@@ -1,0 +1,157 @@
+{
+ "status": "partial",
+ "verification_status": "NOT TESTED",
+ "project": "sr25-chat-ce54f8",
+ "display_name": "sr25-chat-ce54f8",
+ "project_root": "/data/data/com.termux/files/home/AI-Factory/projects/sr25-chat-ce54f8",
+ "project_type": "web",
+ "type_evidence": [
+  "index.html",
+  "meta.json.type=webpage"
+ ],
+ "version_before": null,
+ "version": "1.0.0",
+ "build": {
+  "status": "ok",
+  "method": "core.release.build_release → release ZIP",
+  "kind": "release-zip",
+  "files": 8,
+  "technology": "static-web"
+ },
+ "tests": {
+  "status": "ok",
+  "method": "core.factory.testrun_combined (unittest + قرارداد نوع)",
+  "note": "تست قرارداد عملکردی «نوع webpage» اجرا شد"
+ },
+ "signature": {
+  "status": "not_done"
+ },
+ "artifact": {
+  "source_path": "/data/data/com.termux/files/home/AI-Factory/exports/sr25-chat-ce54f8-release-20261118-134104.zip",
+  "path": "/data/data/com.termux/files/home/storage/downloads/sr25-chat-ce54f8-1.0.0.zip",
+  "name": "sr25-chat-ce54f8-1.0.0.zip",
+  "size_bytes": 3455,
+  "sha256": "c2c003039820c1cb23300d74249b7411be3d09da9cb12cbc4d8cec4ed655b313",
+  "kind": "release-zip"
+ },
+ "downloads": {
+  "status": "ok",
+  "path": "/data/data/com.termux/files/home/storage/downloads/sr25-chat-ce54f8-1.0.0.zip",
+  "name": "sr25-chat-ce54f8-1.0.0.zip",
+  "sha256": "c2c003039820c1cb23300d74249b7411be3d09da9cb12cbc4d8cec4ed655b313",
+  "size_bytes": 3455,
+  "reused": false,
+  "overwrite_protected": false,
+  "note": "فایل با هش تأییدشده ذخیره شد"
+ },
+ "git": {
+  "status": "ok",
+  "committed": false,
+  "commit_count": 0,
+  "files_committed": 0,
+  "head_local": "43835da0d3785d78522b1157aa98d9ae13fcbfa2",
+  "head_before": "43835da0d3785d78522b1157aa98d9ae13fcbfa2",
+  "note": "",
+  "blocked_files": []
+ },
+ "github": {
+  "status": "ok",
+  "remote": {
+   "raw_present": true,
+   "host": "github.com",
+   "repo": "mahditak-coder/sr25-chat-ce54f8",
+   "url": "https://github.com/mahditak-coder/sr25-chat-ce54f8"
+  },
+  "visibility": "PRIVATE",
+  "remote_head": "43835da0d3785d78522b1157aa98d9ae13fcbfa2",
+  "online_match": true,
+  "note": "",
+  "url": "https://github.com/mahditak-coder/sr25-chat-ce54f8",
+  "repo": "mahditak-coder/sr25-chat-ce54f8",
+  "created": true
+ },
+ "git_prepare": {
+  "status": "ok",
+  "note": "",
+  "created": true,
+  "connected": false,
+  "repo": "mahditak-coder/sr25-chat-ce54f8",
+  "url": "https://github.com/mahditak-coder/sr25-chat-ce54f8",
+  "proposal": null
+ },
+ "risks": [
+  "مخزن شناسایشده ریشهٔ AI Factory است، نه مخزن اختصاصی پروژه — ارسال متوقف میشود تا پروژهها/تغییرات کاربر ناخواسته منتشر نشوند",
+  "شاخه فاقد Remote/upstream است — ارسال به GitHub متوقف یا انجامنشده است"
+ ],
+ "steps": [
+  {
+   "step": "security-gate",
+   "ok": true,
+   "detail": "2 فایل اسکن شد"
+  },
+  {
+   "step": "git-prepare",
+   "ok": true,
+   "detail": "ok"
+  },
+  {
+   "step": "build",
+   "ok": true,
+   "detail": "sr25-chat-ce54f8-release-20261118-134104.zip — 8 فایل"
+  },
+  {
+   "step": "test",
+   "ok": true,
+   "detail": "آزمونها سبز"
+  },
+  {
+   "step": "validate",
+   "ok": true,
+   "detail": "zip_integrity، has_files"
+  },
+  {
+   "step": "deliver",
+   "ok": true,
+   "detail": "فایل با هش تأییدشده ذخیره شد"
+  },
+  {
+   "step": "git-commit",
+   "ok": false,
+   "detail": "0 ثبت"
+  },
+  {
+   "step": "github-push",
+   "ok": true,
+   "detail": "ارسال شد"
+  }
+ ],
+ "started": "2026-11-18T13:40:47",
+ "generator": "AI Factory Smart Release (AF-24 + AF-25 autonomous Git/GitHub)",
+ "artifact_validation": {
+  "ok": true,
+  "checks": {
+   "zip_integrity": true,
+   "has_files": true
+  },
+  "problems": [],
+  "sha256": "c2c003039820c1cb23300d74249b7411be3d09da9cb12cbc4d8cec4ed655b313",
+  "size_bytes": 3455
+ },
+ "note": "عملیات کامل تأیید نشد (وضعیت: NOT TESTED — مراحل بدون مدرک: git-sync؛ ریسک ریشهٔ AI Factory و نبود upstream نیز وجود دارد)",
+ "finished": "2026-11-18T13:41:12",
+ "status_label": "ناقص (NOT TESTED)",
+ "test_status_label": "موفق",
+ "git_status_label": "موفق",
+ "github_status_label": "موفق",
+ "signature_status_label": "انجام‌نشده",
+ "summary_fa": "پروژه: sr25-chat-ce54f8 (web) | نسخه: 1.0.0 | وضعیت: موفق\nخروجی: /data/data/com.termux/files/home/storage/downloads/sr25-chat-ce54f8-1.0.0.zip\nهش SHA256: c2c003039820c1cb23300d74249b7411be3d09da9cb12cbc4d8cec4ed655b313 | حجم: 3455 بایت\nساخت: موفق | آزمون: موفق | امضا: انجام‌نشده\nGit: موفق (0 ثبت) | GitHub: موفق | تطابق آنلاین: بله",
+ "reused_record": false,
+ "report_file": "/data/data/com.termux/files/home/AI-Factory/data/smart_releases.json",
+ "amendment": {
+  "by": "AF-26 trust remediation (H14)",
+  "original_status": "ok",
+  "original_note": "انتشار کامل و همگامسازی تأیید شد",
+  "reason": "git.commit_count=0، git-commit.ok=false، ریسک ریشهٔ AI Factory و نبود upstream با ادعای موفقیت کامل تناقض داشت",
+  "rule": "SKIP/NOT TESTED/BLOCKED never count as PASS; overall PASS requires all required stages verified"
+ }
+}

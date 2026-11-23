@@ -1,0 +1,190 @@
+{
+ "generated": "2026-11-23T08:14:24",
+ "isolation_root": "/data/data/com.termux/files/usr/tmp/opencode/af26-sr-eqn2dog1",
+ "status_model": [
+  "PASS",
+  "FAIL",
+  "SKIP",
+  "NOT TESTED",
+  "BLOCKED"
+ ],
+ "note": "SKIP never counted as PASS; overall PASS requires all required PASS",
+ "summary": {
+  "status": "PASS",
+  "passed": true,
+  "total": 18,
+  "counts": {
+   "PASS": 18,
+   "FAIL": 0,
+   "SKIP": 0,
+   "NOT TESTED": 0,
+   "BLOCKED": 0
+  },
+  "required": 18,
+  "duration_s": 19.86
+ },
+ "results": [
+  {
+   "status": "PASS",
+   "name": "1 intent فارسی",
+   "detail": "مثبت/منفی/توضیحی — ۴ مورد",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:04",
+   "real": true
+  },
+  {
+   "status": "PASS",
+   "name": "2 تشخیص نوع بر اساس ساختار نه نام",
+   "detail": "پوشهٔ web-name→android و android-name→web",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:04",
+   "real": true
+  },
+  {
+   "status": "PASS",
+   "name": "3 امنیت مسیر",
+   "detail": "سه مسیر ناامن رد شد",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:04",
+   "real": true
+  },
+  {
+   "status": "PASS",
+   "name": "4 جلوگیری از فایل محرمانه/کتاب",
+   "detail": "blocked=2; public-block=1",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:05",
+   "real": true
+  },
+  {
+   "status": "PASS",
+   "name": "5 تشخیص مخزن عمومی GitHub (واقعی)",
+   "detail": "PUBLIC تشخیص داده شد (fake gh ایزوله، بدون تماس خارجی)",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:05",
+   "real": true
+  },
+  {
+   "status": "PASS",
+   "name": "6 تشخیص تعارض محلی/آنلاین",
+   "detail": "behind=1 — push متوقف، بدون pull/force",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:05",
+   "real": true
+  },
+  {
+   "status": "PASS",
+   "name": "7 ثبت وpush واقعیgit + تطابقhead",
+   "detail": "head محلی و remote یکسان: 9ed051eb94",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:06",
+   "real": true
+  },
+  {
+   "status": "PASS",
+   "name": "8 شکست ساخت/امضا صادقانه",
+   "detail": "stage=signing-key — صادقانه ناموفق",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:06",
+   "real": true
+  },
+  {
+   "status": "PASS",
+   "name": "9 قطع ارتباط GitHub",
+   "detail": "push ناموفق صادقانه: ارسال به GitHub ناموفق: fatal: '/data/data/com.termux/files/usr/tmp/opencode/does-not-exis",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:06",
+   "real": true
+  },
+  {
+   "status": "PASS",
+   "name": "10 اجرای دوباره بدون ثبت تکراری",
+   "detail": "second run: reused_record=True, commits=0, downloads reused",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:20",
+   "real": true
+  },
+  {
+   "status": "PASS",
+   "name": "11 جلوگیری از جایگزینی فایل",
+   "detail": "فایل قبلی دستنخورده، فایل جدید با نام -2 ذخیره شد",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:20",
+   "real": true
+  },
+  {
+   "status": "PASS",
+   "name": "12 اعتبارسنجی APK + امضا",
+   "detail": "APK واقعی امضاشده + تشخیص دستکاری",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:21",
+   "real": true
+  },
+  {
+   "status": "PASS",
+   "name": "13 عدم خرابی ماژولهای موجود",
+   "detail": "12 ماژول موجود بدون خطا وارد شدند",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:21",
+   "real": true
+  },
+  {
+   "status": "PASS",
+   "name": "14 نبود gh → SKIP",
+   "detail": "نبود gh → SKIP (نه PASS)",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:21",
+   "real": true
+  },
+  {
+   "status": "PASS",
+   "name": "15 شکست probe GitHub → SKIP",
+   "detail": "شکست probe خارجی → SKIP (نه PASS)",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:21",
+   "real": true
+  },
+  {
+   "status": "PASS",
+   "name": "16 نبود APK → عدم اعتبارسنجی",
+   "detail": "نبود APK → ok=False (نه موفقیت)",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:21",
+   "real": true
+  },
+  {
+   "status": "PASS",
+   "name": "17 مراحل ناقص → NOT TESTED/BLOCKED",
+   "detail": "SKIP→NOT_TESTED، FAIL→FAIL، BLOCKED→BLOCKED،全部 PASS→PASS",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:21",
+   "real": true
+  },
+  {
+   "status": "PASS",
+   "name": "18 commit صفر بدون مدرک → غیرموفق (H14)",
+   "detail": "status=partial, verification=NOT TESTED — موفقیت کامل ثبت نشد",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-23T08:14:24",
+   "real": true
+  }
+ ]
+}

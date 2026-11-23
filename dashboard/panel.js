@@ -78,7 +78,10 @@
         return;
       }
       overlay.remove();
-      resolveLogin();
+      // AF-26 / C2 — resolve the REAL pending promise.  A no-op here left
+      // boot() and every 401 retry waiting forever, so first-run setup and
+      // session recovery could never complete.
+      finishLogin();
     };
     overlay.querySelector("#po-pass").focus();
     overlay.querySelector("#po-go").addEventListener("click", go);
@@ -87,24 +90,33 @@
 
   let setupMode = false;
   let loginPromise = null;
-  const resolveLogin = () => { /* fulfilled by promise */ };
+  let resolveLoginRef = null;
+
+  // AF-26 / C2 — resolve the REAL pending promise. A no-op here left boot()
+  // and every 401 retry waiting forever, so first-run setup and session
+  // recovery could never complete.
+  function finishLogin() {
+    const done = resolveLoginRef;
+    resolveLoginRef = null;
+    if (done) done();
+  }
 
   function requireLogin(asSetup) {
     if (overlay && document.documentElement.contains(overlay)) return loginPromise;
     setupMode = !!asSetup;
+    // AF-26 / C2 — build the DOM before touching its children. In the old
+    // order #po-pass2 stayed hidden and go() compared the password to "".
+    buildOverlay();
     if (asSetup) {
       const t = overlay?.querySelector("#po-sub");
       if (t) t.textContent = "راه‌اندازی اولیه: رمز مدیر را انتخاب کنید (ذخیره به‌صورت هش PBKDF2).";
       if (overlay?.querySelector("#po-pass2")) overlay.querySelector("#po-pass2").hidden = false;
     }
-    buildOverlay();
     let ok;
     loginPromise = new Promise((res) => { ok = res; });
     resolveLoginRef = ok;
     return loginPromise;
   }
-
-  let resolveLoginRef = null;
 
   function boot() {
     (async () => {

@@ -326,12 +326,20 @@ def _run_stages(p: dict, tid: str) -> None:
         p = _set(p, plan_text=plan_text[:6000])
         p = _done(p, "plan", {"session": resp["session_id"][-12:],
                               "plan_chars": len(plan_text)})
-        # REAL gate: hold the task until a human approves the plan
+        # AF-26 / C3 — order matters: publish the hold BEFORE the awaiting
+        # state.  The old order let approve() clear a hold that did not exist
+        # yet, after which the worker installed it permanently → the task
+        # stayed held forever with no way to unhold it.  With this order any
+        # approve() that can see "awaiting_approval" also sees the hold and
+        # clears it; an earlier approve simply gets 409 and can be retried.
+        try:
+            tasksmod.set_hold(tid, "approval")
+        except tasksmod.TaskError as exc:
+            raise PipelineError(500, "توقف روی گیت ناموفق: %s" % exc.message)
         p = _set(p, state="awaiting_approval")
         _ev(p, "گیت تأیید برنامه: خط لوله متوقف شد (تأیید انسانی لازم)")
         _persist(p)
         try:
-            tasksmod.set_hold(tid, "approval")
             tasksmod.release_task(tid, "در انتظار تأیید برنامه")
         except tasksmod.TaskError as exc:
             raise PipelineError(500, "توقف روی گیت ناموفق: %s" % exc.message)

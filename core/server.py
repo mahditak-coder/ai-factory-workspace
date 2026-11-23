@@ -498,6 +498,19 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"ok": True, **release_center.store_requirements()})
             elif route == "/api/factory/android/download":
                 self._api_android_download(q)
+            # AF-24: Smart Release — انتشار/تحویل/همگامسازی با درخواست فارسی
+            elif route == "/api/smart-release/status":
+                self._api_smart_release_status()
+            elif route == "/api/smart-release/plan":
+                self._api_smart_release_plan(q)
+            elif route == "/api/smart-release/last":
+                self._api_smart_release_last(q)
+            elif route == "/api/smart-release/reports":
+                self._api_smart_release_reports(q)
+            elif route == "/api/smart-release/detect":
+                self._api_smart_release_detect(q)
+            elif route == "/api/smart-release/repo":
+                self._api_smart_release_repo(q)
             elif route == "/api/panel/state":
                 self._api_panel_state()
             else:
@@ -608,6 +621,16 @@ class Handler(BaseHTTPRequestHandler):
             # AF-03: موتور اندروید + Release Center
             elif route == "/api/factory/android/build":
                 self._api_android_build()
+            elif route == "/api/smart-release/plan":
+                self._api_smart_release_plan_post()
+            elif route == "/api/smart-release/run":
+                self._api_smart_release_run()
+            elif route == "/api/smart-release/chat":
+                self._api_smart_release_chat()
+            elif route == "/api/smart-release/confirm":
+                self._api_smart_release_confirm()
+            elif route == "/api/smart-release/prepare":
+                self._api_smart_release_prepare()
             elif route == "/api/factory/android/key":
                 self._api_android_key_create()
             elif route == "/api/factory/android/release/state":
@@ -637,6 +660,12 @@ class Handler(BaseHTTPRequestHandler):
     def do_PUT(self) -> None:
         try:
             route = urlparse(self.path).path
+            # AF-26 / C1 — mutating requests must pass the same panel session
+            # + CSRF gate as POST and DELETE.  Without this, any local caller
+            # could overwrite project source that is later executed by run/
+            # testrun/deploy, defeating the whole auth model.
+            if not self._panel_gate():
+                return
             if route == "/api/file":
                 self._api_file_write()
             else:
@@ -1683,6 +1712,165 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"ok": True, "saved": True})
         except ValueError as exc:
             self._error(400, str(exc))
+
+    # ---- AF-24: Smart Release -------------------------------------------
+    # ONE real operation behind one Persian request. Reuses the release R3
+    # pipeline, the Android engine, the security gate and core.git_sync.
+
+    def _api_smart_release_status(self) -> None:
+        from core import smart_release as sr
+        from core import git_sync
+        tools = {"git": bool(__import__("shutil").which("git")),
+                 "gh": bool(__import__("shutil").which("gh")),
+                 "downloads": str(sr._downloads_dir() or "در دسترس نیست"),
+                 "projects": len(sr.project_names())}
+        self._json({"ok": True, "available": True, "tools": tools,
+                    "labels": sr.LABELS, "last": sr.last()})
+
+    def _api_smart_release_detect(self, q: dict) -> None:
+        from core import smart_release as sr
+        text = str(q.get("text") or "")
+        self._json({"ok": True, **sr.detect_intent(text)})
+
+    def _api_smart_release_plan(self, q: dict) -> None:
+        from core import smart_release as sr
+        text = str(q.get("text") or "")
+        try:
+            project = sr.resolve_project(q.get("project"), text) \
+                if q.get("project") or text else ""
+            if not project:
+                self._error(400, "پروژه مشخص نشد (project یا text لازم است)")
+                return
+            self._json({"ok": True, **sr.plan(project, text)})
+        except (PermissionError, FileNotFoundError) as exc:
+            self._error(404, str(exc))
+        except ValueError as exc:
+            self._error(400, str(exc))
+
+    def _api_smart_release_plan_post(self) -> None:
+        data = self._read_json()
+        self._api_smart_release_plan(data if data is not None else {})
+
+    def _api_smart_release_run(self) -> None:
+        from core import smart_release as sr, project_git
+        data = self._read_json()
+        if data is None:
+            self._error(400, "بدنهٔ درخواست نامعتبر")
+            return
+        session = str(data.get("session_id") or "")
+        project = str(data.get("project") or "") or None
+        if not project and session:
+            project, _ = project_git.active_project(session)
+        report = sr.run(project=project, text=str(data.get("text") or ""),
+                        confirm=bool(data.get("confirm")),
+                        version=str(data.get("version") or "") or None,
+                        push=bool(data.get("push", True)),
+                        auto_git=bool(data.get("auto_git", True)),
+                        git_decision=data.get("git_decision"),
+                        decline_git=bool(data.get("decline_git")),
+                        session_id=session)
+        self._json({"ok": report.get("status") in (sr.OK, sr.PARTIAL), **report})
+
+    def _chat_project(self, data: dict, text: str) -> tuple[str | None, str]:
+        """AF-25: active project from session → explicit name → request text."""
+        from core import smart_release as sr, project_git
+        session = str(data.get("session_id") or "")
+        project = str(data.get("project") or "") or None
+        note = ""
+        if not project and session:
+            project, note = project_git.active_project(session)
+        if not project:
+            try:
+                project = sr.resolve_project(text, None)
+            except (ValueError, PermissionError, FileNotFoundError):
+                return None, ("لطفاً نام پروژهٔ فعال را بدهید (مثلاً «معلم من» یا "
+                              "teacher-android) تا عملیات دقیقاً روی همان پروژه انجام شود.")
+        return project, note
+
+    def _api_smart_release_chat(self) -> None:
+        """Chat entry: a PERSIAN sentence is detected and EXECUTED, with
+        in-conversation one-shot confirmation for sensitive repo actions."""
+        from core import smart_release as sr, confirmations
+        from core.confirmations import ConfirmError
+        data = self._read_json()
+        if data is None:
+            self._error(400, "بدنهٔ درخواست نامعتبر")
+            return
+        text = str(data.get("text") or "")
+        session = str(data.get("session_id") or "")
+        token = str(data.get("confirm_token") or "")
+        if token:
+            confirmed = bool(data.get("confirm", True))
+            try:
+                v = confirmations.consume(token, session_id=session)
+            except ConfirmError as exc:
+                self._error(exc.status, exc.message)
+                return
+            report = sr.run(project=v["project"], text=text,
+                            push=bool(data.get("push", True)),
+                            git_decision=v["payload"] if confirmed else None,
+                            decline_git=not confirmed, session_id=session)
+            self._json({"ok": report.get("status") in (sr.OK, sr.PARTIAL),
+                        "executed": confirmed, "is_release": True,
+                        "confirmation_used": True, **report})
+            return
+        intent = sr.detect_intent(text)
+        if not intent["is_release"]:
+            self._json({"ok": True, "is_release": False,
+                        "note": intent["note"], "executed": False,
+                        "hint": "برای انتشار بگویید: «نسخه نهایی <پروژه> را بساز، "
+                                "در دانلودها ذخیره کن و Git/GitHub را بهروز کن»"})
+            return
+        project, note = self._chat_project(data, text)
+        if not project:
+            self._json({"ok": True, "is_release": True, "executed": False,
+                        "needs_project": True, "question_fa": note})
+            return
+        report = sr.run(project=project, text=text,
+                        confirm=bool(data.get("confirm")),
+                        push=bool(data.get("push", True)), session_id=session,
+                        auto_git=bool(data.get("auto_git", True)))
+        self._json({"ok": report.get("status") in (sr.OK, sr.PARTIAL, sr.AWAIT),
+                    "is_release": True,
+                    "executed": report.get("status") != sr.AWAIT,
+                    "needs_confirmation": report.get("status") == sr.AWAIT,
+                    "active_project_note": note, "intent": intent, **report})
+
+    def _api_smart_release_confirm(self) -> None:
+        self._api_smart_release_chat()   # same engine, explicit confirm endpoint
+
+    def _api_smart_release_prepare(self) -> None:
+        """Read-only proposal for a project's Git/GitHub readiness (no writes)."""
+        from core import project_git
+        data = self._read_json() or {}
+        project, note = self._chat_project(data, str(data.get("text") or ""))
+        if not project:
+            self._error(400, note or "پروژه مشخص نشد")
+            return
+        self._json({"ok": True, "project": project, "active_project_note": note,
+                    "state": project_git.repo_state(project),
+                    "proposal": project_git.proposal(project,
+                                                     str(data.get("session_id") or ""))})
+
+    def _api_smart_release_repo(self, q: dict) -> None:
+        from core import project_git
+        project, note = self._chat_project(q, "")
+        if not project:
+            self._error(400, note or "پروژه مشخص نشد")
+            return
+        self._json({"ok": True, "project": project, "active_project_note": note,
+                    **project_git.repo_state(project)})
+
+    def _api_smart_release_last(self, q: dict) -> None:
+        from core import smart_release as sr
+        project = str(q.get("project") or "") or None
+        r = sr.last(project)
+        self._json({"ok": True, "report": r})
+
+    def _api_smart_release_reports(self, q: dict) -> None:
+        from core import smart_release as sr
+        project = str(q.get("project") or "") or None
+        self._json({"ok": True, "reports": sr.list_reports(project)})
 
     def _api_android_download(self, q: dict) -> None:
         """دانلود امن خروجی‌های موتور اندروید — فقط داخل exports/android-builds/<project>/."""
