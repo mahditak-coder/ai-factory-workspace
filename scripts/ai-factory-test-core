@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import secrets
 import sys
 import tempfile
 import time
@@ -73,6 +74,11 @@ def run_node() -> None:
         REC.add(ost.NOT_TESTED, "panel.js behavioural test",
                 "node unavailable/failed: %s" % exc)
         return
+    if p.returncode != 0:
+        REC.add(ost.FAIL, "panel.js behavioural test",
+                "node exit=%s; %s" % (p.returncode,
+                                      (p.stderr or p.stdout)[:300]))
+        return
     line = next((x for x in p.stdout.splitlines() if x.startswith("{")), "")
     try:
         payload = json.loads(line)
@@ -91,11 +97,35 @@ def main() -> int:
     report = REC.finish()
     out = ROOT / "docs" / "test-reports" / "core" / "test-results.json"
     out.parent.mkdir(parents=True, exist_ok=True)
+    history = []
+    if out.is_file():
+        try:
+            previous = json.loads(out.read_text(encoding="utf-8"))
+            entry = {"generated": previous.get("generated"),
+                     "git_sha": previous.get("git_sha"),
+                     "summary": previous.get("summary")}
+            history = list(previous.get("history") or [])
+            history.append(entry)
+        except (OSError, ValueError):
+            pass
+    try:
+        git_sha = subprocess.run(
+            ["git", "-C", str(ROOT), "rev-parse", "HEAD"],
+            capture_output=True, text=True).stdout.strip()
+        dirty = subprocess.run(
+            ["git", "-C", str(ROOT), "status", "--porcelain"],
+            capture_output=True, text=True).stdout.strip()
+    except OSError:
+        git_sha, dirty = "", ""
     out.write_text(json.dumps({
         "generated": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "run_id": "core-" + secrets.token_hex(6),
+        "git_sha": git_sha,
+        "uncommitted_entries": len(dirty.splitlines()) if dirty else 0,
         "isolation_root": os.environ.get("AI_FACTORY_TEST_ROOT"),
         "status_model": list(ost.STATUSES),
         "note": "SKIP never counted as PASS; all required checks must PASS",
+        "history": history,
         "summary": {k: report[k] for k in
                     ("status", "passed", "total", "counts", "required", "duration_s")},
         "results": report["checks"],
