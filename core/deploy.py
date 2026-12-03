@@ -367,9 +367,10 @@ def _deploy_local(project, dest, rel, meta, steps, action) -> dict:
                       "detail": "run.sh در بسته نیست"})
         raise DeployError("بستهٔ استخراج‌شده run.sh ندارد", 400)
 
-    env = dict(os.environ)
-    env["PORT"] = str(port)
-    env["AI_FACTORY_PORT"] = str(port)
+    # AF-29 — a deployed bundle's run.sh must NOT inherit provider secrets.
+    from core import boundary
+    env = boundary.clean_env({"PORT": str(port),
+                               "AI_FACTORY_PORT": str(port)})
     with open(log_path, "ab") as lf:
         proc = subprocess.Popen(["sh", "run.sh"], cwd=str(target), env=env,
                                 stdout=lf, stderr=subprocess.STDOUT,
@@ -382,6 +383,13 @@ def _deploy_local(project, dest, rel, meta, steps, action) -> dict:
     h = _health(url, meta["technology"]["kind"])
     steps.append({"step": "health", "ok": h["ok"],
                   "detail": "%s → %s" % (h["url"], h["detail"])})
+    # AF-36 — record the same health evidence through ActionGate so deploy
+    # success is traceable and cannot be asserted without a verified probe.
+    from core import action_gate
+    g = action_gate.gate_deploy({"ok": h["ok"], "http": 200 if h["ok"] else None,
+                                 "path": h["url"]})
+    steps.append({"step": "deploy-gate", "ok": g["status"] == "PASS",
+                  "detail": g["status"]})
     if not h["ok"]:
         try:
             os.kill(proc.pid, 9)

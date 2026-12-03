@@ -274,6 +274,40 @@ def _api_req(base: str, method: str, path: str, body=None):
         return 0, ""
 
 
+def check_wordpress(d: Path, errors: list) -> None:
+    """AF-47 — real, offline structural contract for a WordPress plugin.
+
+    Runtime compatibility with a real WordPress site is NOT TESTED here: no
+    WP core is installed. This checks only what can be proven locally.
+    """
+    import re
+    files = sorted(f for f in d.rglob("*.php") if f.is_file())
+    if not files:
+        errors.append({"file": "plugin", "kind": "wp-no-php",
+                       "message": "هیچ فایل PHP برای افزونه یافت نشد"})
+        return
+    source = "\n".join(f.read_text(encoding="utf-8", errors="replace")
+                       for f in files[:60])
+    if not re.search(r"Plugin\s*Name\s*:", source, re.I):
+        errors.append({"file": "plugin", "kind": "wp-header",
+                       "message": "هدر استاندارد Plugin Name موجود نیست"})
+    if not re.search(r"add_shortcode\s*\(", source):
+        errors.append({"file": "plugin", "kind": "wp-shortcode",
+                       "message": "هیچ shortcodeای ثبت نشد"})
+    if not re.search(r"woocommerce", source, re.I):
+        errors.append({"file": "plugin", "kind": "wp-woocommerce",
+                       "message": "هیچ اتصال واقعی به WooCommerce دیده نشد"})
+    if not re.search(r"add_(options|submenu|menu)_page|admin_menu", source, re.I):
+        errors.append({"file": "plugin", "kind": "wp-admin-page",
+                       "message": "صفحه تنظیمات پیشخوان یافت نشد"})
+    if re.search(r"\beval\s*\(|\bshell_exec\s*\(|\bpassthru\s*\(", source, re.I):
+        errors.append({"file": "plugin", "kind": "wp-dangerous-code",
+                       "message": "اجرای کد خطرناک (eval/shell) در افزونه"})
+    if re.search(r"(sk-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,})", source):
+        errors.append({"file": "plugin", "kind": "wp-secret",
+                       "message": "کلید/رمز صریح در کد افزونه"})
+
+
 def check_api(base: str, errors: list) -> None:
     """R2 — REAL CRUD/validation contract for api-type products.
 
@@ -698,6 +732,14 @@ def run(project: str, timeout_boot: float = BOOT_WAIT_S) -> dict:
     d = paths.project_dir(project)                 # name validated here
     from core import runner
     kind_meta = _product_type(d)
+    # AF-47 — WordPress plugins have no standalone server to boot. Verify all
+    # that CAN be verified locally; WP runtime compatibility stays NOT TESTED.
+    if kind_meta == "wordpress":
+        errors: list = []
+        check_wordpress(d, errors)
+        return {"ran": True, "ok": not errors, "no_coverage": False,
+                "note": "قرارداد ساختاری افزونه WordPress (runtime NOT TESTED)",
+                "errors": errors}
     st = runner.status(project)
     started_here = False
     try:
@@ -777,6 +819,12 @@ def run(project: str, timeout_boot: float = BOOT_WAIT_S) -> dict:
                               need_ai_html=(kind_meta == "ai-tool"))
                 if kind_meta == "api":
                     check_api(base, errors)
+        elif kind == "php":
+            # AF-47 — a real PHP process was booted; the root must serve HTML.
+            code, txt = _fetch(base + "/")
+            if code != 200 or not txt.strip():
+                errors.append({"file": "index.php", "kind": "php-no-response",
+                               "message": f"GET / → {code}؛ پاسخ HTML لازم است"})
         else:
             return {"ran": True, "ok": False, "no_coverage": True,
                     "note": _NO_COVER + f" (نوع {kind} قرارداد اجرایی ندارد)",

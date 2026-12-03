@@ -11,10 +11,12 @@ Rules (non-negotiable):
     (OPENCODE_SERVER_PASSWORD etc.) and the child gets AI_FACTORY_PORT.
 """
 
+import hashlib
 import json
 import logging
 import os
 import re
+import signal
 import socket
 import subprocess
 import threading
@@ -32,14 +34,67 @@ _reg: dict[str, dict] = {}   # project -> proc record
 
 _PY = Path("/data/data/com.termux/files/usr/bin/python")
 _NODE = Path("/data/data/com.termux/files/usr/bin/node")
-_SH = {p for p in (_PY, _NODE) if p.exists()}
+_PHP = Path("/data/data/com.termux/files/usr/bin/php")
+_SH = {p for p in (_PY, _NODE, _PHP) if p.exists()}
 
 _ENV_BLACKLIST = ("OPENCODE_SERVER_PASSWORD", "OPENCODE_SESSION_ID",
                   "OPENCODE", "OPENCODE_TERMINAL", "AI_AGENT")
 
 KIND_LABEL = {"static-web": "وب استاتیک",
               "python": "فارسی/سرویس پایتون",
-              "node": "سرویس Node.js"}
+              "node": "سرویس Node.js",
+              "canonical": "پیشنمایش رسمی معلم من",
+              "php": "سرویس PHP"}
+
+# MOALLEM A7 — Preview رسمی Student App دقیقاً یک آدرس و یک سرویس دارد:
+#   http://127.0.0.1:8610/  ← projects/teacher-android/assets/www/
+# سرویسدهندهٔ واقعی، بکاند دستیار است (A23 همان منبع canonical را سرو میکند).
+# Factory Run نباید برای این پروژه پورت دیگری (8611...) بگیرد و نسخهٔ موازی بسازد.
+_CANONICAL_PORT = 8610
+_CANONICAL_PROJECT = "teacher-android"
+
+
+def _canonical_paths() -> tuple[Path, Path] | None:
+    if not paths.project_dir(_CANONICAL_PROJECT).is_dir():
+        return None
+    assistant = paths.project_dir("دستیار")
+    source = paths.project_dir(_CANONICAL_PROJECT) / "assets" / "www"
+    if not (assistant / "server.py").is_file() or not (source / "app.js").is_file():
+        return None
+    return assistant.resolve(), source.resolve()
+
+
+def _canonical_server_pid(assistant: Path) -> int | None:
+    """یافتن سرور بکاند دستیارwhich روی پورت رسمی 8610 در حال اجراست."""
+    for entry in os.listdir("/proc"):
+        if not entry.isdigit():
+            continue
+        pid = int(entry)
+        try:
+            cwd = os.readlink(f"/proc/{pid}/cwd")
+            cmd = Path(f"/proc/{pid}/cmdline").read_bytes().replace(b"\0", b" ")
+            env = Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
+        except (OSError, PermissionError):
+            continue
+        if Path(cwd).resolve() != assistant or b"server.py" not in cmd:
+            continue
+        if not any(x in (b"AF_PORT=8610", b"AI_FACTORY_PORT=8610") for x in env):
+            continue
+        return pid
+    return None
+
+
+def _canonical_source_current(source: Path) -> bool:
+    """Preview فقط زمانی معتبر است که دقیقاً همان سورس جاری را سرو کند."""
+    import urllib.request
+    try:
+        with urllib.request.urlopen(
+                f"http://127.0.0.1:{_CANONICAL_PORT}/app.js", timeout=2) as r:
+            served = r.read()
+    except Exception:                                       # noqa: BLE001
+        return False
+    return hashlib.sha256(served).digest() == hashlib.sha256(
+        (source / "app.js").read_bytes()).digest()
 
 
 # P7-4: port allocation is concurrency-safe — bind-probe + reservation under
@@ -117,6 +172,13 @@ def _detect(project_dir: Path) -> dict:
         if f.is_file():
             return {"kind": "python", "cmd": [str(_PY), str(f.resolve())],
                     "preview": "internal-port"}
+    # AF-47 — PHP first-class. A WordPress plugin usually has no standalone
+    # entry; index.php/server.php (when present) is served by PHP's own
+    # built-in server on the assigned port.
+    if (project_dir / "index.php").is_file() or \
+            (project_dir / "server.php").is_file():
+        if _PHP.exists():
+            return {"kind": "php", "cmd": None, "preview": "assigned-port"}
     # static web: index.html present
     if (project_dir / "index.html").is_file():
         return {"kind": "static-web", "cmd": None,   # filled at start()
@@ -126,6 +188,26 @@ def _detect(project_dir: Path) -> dict:
 
 def status(project: str) -> dict:
     d = paths.project_dir(project)
+    # A7 — مسیر رسمی: وضعیت واقعی تک سرویس 8610، نه پورت تخصیصی تصادفی.
+    cp = _canonical_paths() if project == _CANONICAL_PROJECT else None
+    if cp:
+        assistant, source = cp
+        pid = _canonical_server_pid(assistant)
+        if pid is not None:
+            if not _canonical_source_current(source):
+                return {"running": False, "preview": None,
+                        "error": ("پیشنمایش 8610 سورس قدیمی سرو میکند؛ "
+                                  "سرویس را متوقف و مجدداً Run کنید")}
+            return {"running": True, "pid": pid, "port": _CANONICAL_PORT,
+                    "kind": "canonical",
+                    "kind_label": KIND_LABEL["canonical"],
+                    "preview": f"http://127.0.0.1:{_CANONICAL_PORT}/",
+                    "canonical": True, "external": True}
+        if not _port_free_now(_CANONICAL_PORT):
+            return {"running": False, "preview": None,
+                    "error": ("پورت رسمی 8610 توسط سرویس دیگری اشغال است؛ "
+                              "نسخهٔ قدیمی بهعنوان Preview نمایش داده نمیشود")}
+        return {"running": False, "preview": None}
     with _lock:
         rec = _reg.get(project)
     if rec and rec["proc"].poll() is None and _project_proc_alive(rec["pid"], d):
@@ -142,6 +224,39 @@ def status(project: str) -> dict:
 
 def start(project: str) -> dict:
     d = paths.project_dir(project)
+    # A7 — Run فقط همان تک سرویس رسمی را میپذیرد؛ اجرای مجدد سرویس موازی جدید
+    # ایجاد نمیکند، بلکه همان وضعیت 8610 را برمیگرداند.
+    if project == _CANONICAL_PROJECT:
+        cp = _canonical_paths()
+        if cp is None:
+            raise RuntimeError("منبع رسمی Preview معلم من یافت نشد")
+        st = status(project)
+        if st.get("running"):
+            return st
+        if st.get("error"):
+            raise RuntimeError(st["error"])
+        assistant, _ = cp
+        config.RUN_LOGS_DIR.mkdir(parents=True, exist_ok=True)
+        log_path = config.RUN_LOGS_DIR / f"{project}.log"
+        log_fp = open(log_path, "ab")
+        from core import boundary
+        env = boundary.clean_env({"AF_PORT": str(_CANONICAL_PORT),
+                                  "AF_HOST": "127.0.0.1",
+                                  "AI_FACTORY_PORT": str(_CANONICAL_PORT)})
+        cmd = [str(_PY), str(assistant / "server.py")]
+        proc = subprocess.Popen(cmd, cwd=str(assistant), env=env,
+                                stdout=log_fp, stderr=subprocess.STDOUT,
+                                stdin=subprocess.DEVNULL, start_new_session=True)
+        rec = {"proc": proc, "pid": proc.pid, "port": _CANONICAL_PORT,
+               "kind": "canonical", "cmd": cmd, "log_path": str(log_path),
+               "started": datetime.now().isoformat(timespec="seconds")}
+        with _lock:
+            _reg[project] = rec
+        if not _port_serving(_CANONICAL_PORT, wait=6.0):
+            with _lock:
+                _reg.pop(project, None)
+            raise RuntimeError("سرویس Preview رسمی روی 8610 پاسخ نداد؛ لاگ را ببینید")
+        return status(project)
     if status(project)["running"]:
         return status(project)
     det = _detect(d)
@@ -152,8 +267,12 @@ def start(project: str) -> dict:
     cmd = det["cmd"]
     if det["preview"] == "assigned-port":
         port = _free_port()
-        cmd = [str(_PY), "-m", "http.server", str(port),
-               "--bind", "127.0.0.1", "--directory", str(d.resolve())]
+        if det["kind"] == "php":
+            cmd = [str(_PHP), "-S", "127.0.0.1:%d" % port,
+                   "-t", str(d.resolve())]
+        else:
+            cmd = [str(_PY), "-m", "http.server", str(port),
+                   "--bind", "127.0.0.1", "--directory", str(d.resolve())]
     else:
         port = _free_port()   # reserve for node/python service (best-effort)
         if det["kind"] == "node":
@@ -161,10 +280,9 @@ def start(project: str) -> dict:
     config.RUN_LOGS_DIR.mkdir(parents=True, exist_ok=True)
     log_path = config.RUN_LOGS_DIR / f"{project}.log"
     log_fp = open(log_path, "ab")
-    env = {k: v for k, v in os.environ.items() if k not in _ENV_BLACKLIST}
-    env["AI_FACTORY_PORT"] = str(port)
-    env["PORT"] = str(port)
-    env["AI_FACTORY"] = "1"
+    from core import boundary
+    env = boundary.clean_env({"AI_FACTORY_PORT": str(port),
+                              "PORT": str(port), "AI_FACTORY": "1"})
     proc = subprocess.Popen(cmd, cwd=str(d.resolve()), env=env,
                             stdout=log_fp, stderr=subprocess.STDOUT,
                             stdin=subprocess.DEVNULL, start_new_session=True)
@@ -212,6 +330,23 @@ def stop(project: str) -> dict:
     with _lock:
         rec = _reg.pop(project, None)
     if rec is None:
+        # A7 — سرویس رسمی 8610 ممکن است توسط Factory adoption ثبت نشده باشد
+        # (مثلاً پیش از راهاندازی Factory آغاز شده). Stop همانرا متوقف میکند.
+        cp = _canonical_paths() if project == _CANONICAL_PROJECT else None
+        if cp:
+            pid = _canonical_server_pid(cp[0])
+            if pid:
+                try:
+                    os.kill(pid, signal.SIGTERM)
+                except OSError as exc:
+                    return {"stopped": False, "note": str(exc)}
+                for _ in range(10):
+                    if _port_free_now(_CANONICAL_PORT):
+                        break
+                    time.sleep(0.4)
+                return {"stopped": True, "pid": pid,
+                        "port": _CANONICAL_PORT,
+                        "port_free": _port_free_now(_CANONICAL_PORT)}
         return {"stopped": False, "note": "در حال اجرا نیست"}
     proc = rec["proc"]
     try:
@@ -304,6 +439,29 @@ def run_tests(project: str, timeout: float = 300.0) -> dict:
         except subprocess.TimeoutExpired:
             return {"ran": True, "exit": -1, "ok": False,
                     "output": "timeout", "note": "آزمون node از مهلت گذشت"}
+    # AF-47 — PHP projects: real `php -l` over every shipped PHP file.
+    if (d / "index.php").is_file() or (d / "server.php").is_file() or \
+            any(d.rglob("*.php")):
+        php_files = sorted(f for f in d.rglob("*.php")
+                           if "__pycache__" not in str(f))
+        if not php_files:
+            return {"ran": False, "note": "هیچ فایل PHP برای آزمون یافت نشد"}
+        outs, ok = [], True
+        for f in php_files[:120]:
+            try:
+                p = subprocess.run([str(_PHP), "-l", str(f)],
+                                   capture_output=True, text=True, timeout=60,
+                                   cwd=str(d.resolve()), shell=False,
+                                   env={k: v for k, v in os.environ.items()
+                                        if k not in _ENV_BLACKLIST})
+                ok = ok and p.returncode == 0
+                outs.append((p.stdout or p.stderr or "").strip())
+            except (OSError, subprocess.SubprocessError) as exc:
+                ok = False
+                outs.append(str(exc))
+        return {"ran": True, "ok": ok, "exit": 0 if ok else 1,
+                "output": "\n".join(outs)[-4000:]}
+
     test_file = None
     for cand in ("tests/test_api.py", "tests/api_test.py"):
         f = (d / cand)

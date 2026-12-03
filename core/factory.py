@@ -9,17 +9,30 @@ Append-only change history lives in projects/<name>/.factory/history.json
 (the .factory dir is excluded from exports and never shown as source files).
 """
 
+import hashlib
 import json
+import re
 import threading
 import time
 from datetime import datetime
 from pathlib import Path
 
 import core.config as config
-from core import paths
-from core.opencode_bridge import (
-    OcError, create_session, history, prompt, sessions, state,
-)
+from core import action_gate, agent_events, opstatus, paths, project_snapshot
+from core.model_gateway import OcError, gateway
+
+
+# AF NEXT P1 — module-level seams delegate to the ONE gateway contract.
+# Existing tests and callers keep their stable patch points; Core still has a
+# single OpenCode-facing abstraction.
+def sessions(*a, **kw): return gateway().sessions(*a, **kw)
+def state(*a, **kw): return gateway().state(*a, **kw)
+def create_session(*a, **kw): return gateway().create_session(*a, **kw)
+def history(*a, **kw): return gateway().history(*a, **kw)
+def prompt(*a, **kw): return gateway().prompt(*a, **kw)
+def interrupt(*a, **kw): return gateway().interrupt(*a, **kw)
+def headless_permissions(*a, **kw): return gateway().headless_permissions(*a, **kw)
+def record_tool_events(*a, **kw): return gateway().record_tool_events(*a, **kw)
 
 # AF-15 — cap for the file-scope list inside a fix instruction
 MAX_FIX_FILES = 10
@@ -28,6 +41,60 @@ PROJECTS = config.PROJECTS_DIR
 
 log_name = "ai-factory.factory"
 log = __import__("logging").getLogger(log_name)
+
+
+def perception_block(project: str, session: str | None = None,
+                     task_id: str | None = None, task_text: str = "",
+                     plan: dict | None = None,
+                     focus: str | None = None) -> str:
+    """AF-29/31 — real project state + observed tool outcomes + relevant memory.
+
+    Both sources are bounded and honest: unavailable data is reported as such,
+    and an absent tool result is never presented as success.  New perception
+    modules are best-effort; their failure never blocks a model turn.
+    """
+    parts = []
+    try:
+        snap = project_snapshot.build(project)
+        parts.append(project_snapshot.to_prompt(snap, focus=focus))
+    except Exception:  # noqa: BLE001 — perception is an enhancement, never fatal
+        log.warning("project snapshot unavailable for %s", project, exc_info=True)
+    # AF NEXT P2 — the model sees ONLY tools allowed for this task's scope.
+    try:
+        from core import tool_registry
+        scopes = {"project:read", "tests:run", "security:read"}
+        if focus in ("execute", "verify") or any(
+                w in str(task_text or "").lower()
+                for w in ("اصلاح", "ویرایش", "fix", "implement")):
+            scopes |= {"project:write", "shell:execute"}
+        parts.append(tool_registry.registry().catalog_prompt(scopes))
+    except Exception:  # noqa: BLE001 — catalog is optional, never blocks a turn
+        log.warning("tool catalog unavailable for %s", project, exc_info=True)
+    parts.append(agent_events.decision_prompt(project, session, task_id))
+    try:
+        from core import agent_memory
+        mem = agent_memory.recall(project, task_text,
+                                  task_id=task_id or "", session_id=session or "")
+        if mem:
+            parts.append(mem)
+    except Exception:  # noqa: BLE001 — memory is optional, never fatal
+        log.warning("agent memory unavailable for %s", project, exc_info=True)
+    # AF-40 — evidence-tagged code snippets relevant to THIS task, with real
+    # line numbers; budget adapts to project size and is configurable.
+    if task_text:
+        try:
+            code = project_snapshot.select_context(project, task_text)
+            if code:
+                parts.append(code)
+        except Exception:  # noqa: BLE001 — optional
+            log.warning("code context unavailable for %s", project, exc_info=True)
+    if plan:
+        try:
+            from core import agent_planner
+            parts.append(agent_planner.to_prompt(plan))
+        except Exception:  # noqa: BLE001
+            pass
+    return "\n\n".join(p for p in parts if p)
 
 _meta_lock = threading.Lock()
 
@@ -61,7 +128,8 @@ RTL_INSTRUCTIONS = """من AI Factory هستم؛ یک کارخانه تولید 
 ۴. در پایان پاسخ فارسیِ کوتاهی بده: چه فایل‌هایی ساخته/اصلاح شدند و دستور اجرای پروژه.
 ۵. هیچ placeholder یا «...» باقی نگذار؛ همه کد کامل باشد.
 ۶. همه فایل‌ها با encoding UTF-8 و HTML با <html> و </html> نوشته شوند.
-۷. پیش از پایان پاسخ، با ابزار glob فایل‌های پروژه را چک کن؛ اگر فایلِ الزامیِ نوع پروژه (وب: index.html) هنوز وجود ندارد، آن را بساز."""
+۷. پیش از پایان پاسخ، با ابزار glob فایل‌های پروژه را چک کن؛ اگر فایلِ الزامیِ نوع پروژه (وب: index.html) هنوز وجود ندارد، آن را بساز.
+ ۸. مسیرها را فقط از بلوک «ریشهٔ تأییدشده/فایلهای موجود» بگیر. هرگز در مسیرهای خارج از ریشهٔ پروژه (مثل core/ یا scripts/ کارخانه) جستجو نکن و مسیر ناموجود را معتبر فرض نکن."""
 
 
 # ----------------------------------------------------------------- meta ------
@@ -261,6 +329,42 @@ def create_project(name: str, ptype: str, description: str) -> dict:
         "created": meta["created"], "modified": meta["modified"]}}
 
 
+def _rebind_project_references(old: str, new: str) -> int:
+    """Rebind canonical work records after a project rename (additive).
+
+    Uses each module's existing store helpers and locks; no parallel registry.
+    """
+    count = 0
+    try:
+        from core import tasks, pipeline
+        with tasks._lock:
+            items = tasks._load()
+            for task in items:
+                if task.get("project") == old:
+                    task["project"] = new
+                    count += 1
+            if count:
+                tasks._save(items)
+        with pipeline._LOCK if hasattr(pipeline, "_LOCK") else _nullcontext():
+            recs = pipeline._load()
+            changed = False
+            for rec in recs:
+                if rec.get("project") == old:
+                    rec["project"] = new
+                    changed = True
+                    count += 1
+            if changed:
+                pipeline._save(recs)
+    except Exception as exc:  # noqa: BLE001 - log, never hide a rename failure
+        log.warning("project reference rebind failed: %s", type(exc).__name__)
+    return count
+
+
+def _nullcontext():
+    from contextlib import nullcontext
+    return nullcontext()
+
+
 def rename_project(old: str, new: str) -> dict:
     old_dir = paths.project_dir(old)
     if not paths.project_name_valid(new):
@@ -274,14 +378,26 @@ def rename_project(old: str, new: str) -> dict:
     meta["modified"] = datetime.now().isoformat(timespec="seconds")
     write_meta(new_dir, meta)
     append_history(new, "rename", f"from {old}")
-    log.info("factory project renamed %s -> %s", old, new)
-    return {"old": old, "new": new}
+    rebound = _rebind_project_references(old, new)
+    log.info("factory project renamed %s -> %s (%d references rebound)",
+             old, new, rebound)
+    return {"old": old, "new": new, "rebound": rebound}
 
 
 def delete_project(name: str, confirm: bool) -> None:
     if confirm is not True:
         raise PermissionError("حذف پروژه نیازمند تأیید صریح کاربر است (confirm=true)")
     d = paths.project_dir(name)
+    # Cancel unfinished work before removing the project it belongs to.
+    try:
+        from core import tasks
+        for task in tasks.list_tasks():
+            if task.get("project") == name and task.get("state") not in (
+                    "done", "failed", "cancelled"):
+                tasks.cancel_task(task["id"])
+    except Exception as exc:  # noqa: BLE001
+        log.warning("task cancellation before delete failed: %s",
+                    type(exc).__name__)
     import shutil
     shutil.rmtree(d)
     log.info("factory project deleted: %s", name)
@@ -400,13 +516,42 @@ def done_since(session_id: str, since_message_id: str | None) -> bool:
 
 
 def wait_done(session_id: str, timeout: float = 240.0,
-              since_message_id: str | None = None) -> bool:
-    """Poll real session history until a newer completed reply (or timeout)."""
+              since_message_id: str | None = None,
+              headless: bool = False, project: str = "",
+              task_id: str = "") -> bool:
+    """AF-29 — wait for a VERIFIED successful turn, not merely a terminal node.
+
+    ``aborted``/``error``/``interrupted``/failed outcomes are honest failures
+    (immediate False).  In headless mode a pending OpenCode permission is
+    rejected by policy instead of hanging forever with no browser to answer.
+    """
     deadline = time.time() + timeout
     while time.time() < deadline:
-        if done_since(session_id, since_message_id):
+        # AF-36 — record real tool outcomes from the BACKEND on every poll,
+        # not only when a browser happens to hold an SSE connection.
+        if project:
+            record_tool_events(project, session_id, task_id)
+        try:
+            msgs = history(session_id).get("messages") or []
+        except OcError:
+            msgs = []
+        verdict = action_gate.turn_verdict(msgs, since_message_id)
+        if verdict == opstatus.PASS:
             return True
-        time.sleep(3.0)
+        if verdict == opstatus.FAIL:
+            return False
+        if headless:
+            try:
+                # AF-44 — shared handler returns the rejection reason to the
+                # model so the same session can recover instead of aborting.
+                verdict = headless_permissions(project, session_id, task_id)
+                if verdict.get("rejections"):
+                    log.info("headless policy rejected %d call(s) in %s",
+                             verdict["rejections"], session_id)
+            except Exception:  # noqa: BLE001 — policy denial is best-effort logged
+                log.warning("headless permission rejection failed for %s",
+                            session_id, exc_info=True)
+        time.sleep(1.5)
     return False
 
 
@@ -432,7 +577,7 @@ def plan(project: str, goal: str, agent: str | None = None) -> dict:
 ## فناوری انتخابی
 ## ساختار فایل‌ها (درخت)
 ## مراحل پیاده‌سازی (شماره‌دار، کوتاه)
-""")
+""" + perception_block(project, sid, task_text=goal, focus="plan"))
     resp = prompt(project, sid, instruction, agent=agent)
     return {"session_id": sid, "message_id": resp["message_id"],
             "state": "planning"}
@@ -444,7 +589,9 @@ def plan_text(project: str) -> str | None:
 
 
 def generate(project: str, goal: str, include_plan: str | None = None,
-             model: str | None = None, agent: str | None = None) -> dict:
+             model: str | None = None, agent: str | None = None,
+             plan: dict | None = None,
+             reasoning: str | None = None) -> dict:
     """Kick off a REAL build session in the project directory.
 
     P7-0: every build owns a NEW session — concurrent generations never
@@ -489,11 +636,45 @@ def generate(project: str, goal: str, include_plan: str | None = None,
                         'کیفیت همین اعلام را روی سرور واقعی اجرا می‌کند.\n')
     elif ptype in ("webpage", "shop", "dashboard", "webtool", "webapp"):
         instruction += "\nالزام نهایی این درخواست: وجود index.html اجراپذیر در ریشه پروژه الزامی است."
-    resp = prompt(project, sid, instruction, model=model, agent=agent)
+    instruction += "\n\n" + perception_block(project, sid, task_text=goal or "",
+                                             plan=plan, focus="execute")
+    # AF-51 — per-task reasoning level applied to THIS session before the
+    # first turn, using only a real model variant.
+    reasoning_result = None
+    try:
+        from core import reasoning as _reasoning
+        lvl = str(reasoning or _reasoning.default_level())
+        reasoning_result = _reasoning.resolve_for_model(model, lvl, goal, "generate")
+    except Exception as exc:  # noqa: BLE001 — capability lookup never blocks build
+        log.warning("reasoning resolve failed: %s", exc)
+    # Central image service: extract needs from the real spec/plan/page design,
+    # generate real PNGs into this project's assets/generated, and hand the real
+    # paths to the model in the SAME build turn. It fails closed without
+    # credentials and never blocks the app build.
+    images = None
+    try:
+        from core import cloudflare_assets as _assets
+        images = _assets.generate_for_project(
+            project, goal, include_plan or "", plan, ptype)
+        for im in images.get("images", []):
+            if im.get("status") == "ok" or im.get("status") == "PASS":
+                instruction += ("\nتصویر واقعی آمادهٔ این ساخت: %s — حتماً از همین "
+                                "مسیر در رابط کاربری استفاده کن و تصویر دیگری نساز." %
+                                im["path"])
+    except Exception as exc:  # noqa: BLE001 — image service never blocks build
+        log.warning("cloudflare image assets skipped: %s", type(exc).__name__)
+    resp = prompt(project, sid, instruction, model=model, agent=agent,
+                  variant=(reasoning_result or {}).get("variant"))
     append_history(project, "generate", f"goal={goal[:200]} session={sid}")
+    if images is not None:
+        append_history(project, "image-assets",
+                       "status=%s images=%d errors=%d" %
+                       (images.get("status"), len(images.get("images", [])),
+                        len(images.get("errors", []))))
     touch(project, "generate")
     return {"session_id": sid, "message_id": resp["message_id"],
-            "state": "generating"}
+            "state": "generating", "reasoning": reasoning_result,
+            "images": images}
 
 
 def generation_text(project: str) -> str | None:
@@ -525,7 +706,10 @@ def _meta_type_label(project: str) -> str:
 
 def fix_request(project: str, errors: list[dict], cycle_no: int,
                 agent: str | None = None,
-                files: list[str] | None = None) -> dict:
+                files: list[str] | None = None,
+                strategy: str | None = None,
+                plan: dict | None = None,
+                model: str | None = None) -> dict:
     """Send real error report to the build session (engine's repair step).
 
     AF-06.1: `agent` scopes the injected memory context exactly like
@@ -540,15 +724,124 @@ def fix_request(project: str, errors: list[dict], cycle_no: int,
     for e in errors[:15]:
         lines.append(f"- فایل {e.get('file')}: {e.get('kind')} → {e.get('message')}")
     if files:
-        lines.append("\nمحدودهٔ مجاز تغییر: فقط فایل‌های زیر — هیچ فایل دیگری را نساز، حذف نکن یا تغییر نده: "
+        lines.append("\nمحدودهٔ مجاز تغییر: فقط فایلهای زیر — هیچ فایل دیگری را نساز، حذف نکن یا تغییر نده: "
                      + ", ".join(files[:MAX_FIX_FILES]))
+    if strategy:
+        lines.append("\nاستراتژی اصلاح پیشنهادی (بر اساس شکست واقعی): " +
+                     str(strategy)[:80] +
+                     " — از تکرار همان اقدام شکستخورده خودداری کن.")
+    err_text = " ".join(str(e.get("message") or "") for e in errors[:8])
+    # AF-43 — a wrong/missing path must be recovered from the verified project
+    # map, never by searching outside the project root or repeating the call.
+    if re.search(r"(?i)(no such file|not found|cannot find|path)", err_text):
+        try:
+            pm = project_snapshot.path_map(project)
+            rels = [f.get("rel") for f in
+                    ((pm.get("files") or {}).get("value") or [])[:10]
+                    if isinstance(f, dict)]
+            if rels:
+                err_text += ("\nمسیرهای تأییدشده پروژه: " + ", ".join(rels) +
+                             " — از این مسیرها فقط استفاده کن.")
+        except Exception:  # noqa: BLE001
+            pass
     instruction = (RTL_INSTRUCTIONS.format(
         project=project, type=_meta_type_label(project))
         + TYPE_REQUIREMENTS.get(_meta_type(project), "")
         + "\n".join(lines)
-        + f" (دوره اصلاح #{cycle_no})")
-    resp = prompt(project, sid, instruction, agent=agent)
+        + f" (دوره اصلاح #{cycle_no})"
+        + "\n\n[محدودیت اجرای خودکار] سرور، شبکه و فرایند پسزمینه مجاز نیستند؛ "
+          "کارخانه خودش سرور واقعی را اجرا و API را بررسی میکند. "
+          "فقط تستهای محلی پروژه را با دستور مجاز اجرا کن."
+        + "\n\n" + perception_block(project, sid, task_text=err_text, plan=plan,
+                                            focus="verify"))
+    resp = prompt(project, sid, instruction, agent=agent, model=model)
     return {"session_id": sid, "message_id": resp["message_id"]}
+
+
+ANDROID_FIX_MAX = 3          # bounded self-repair cycles for real build errors
+ANDROID_FIX_WAIT_S = 300     # per repair turn (same as FIX_WAIT_S)
+
+
+def android_build_repair(project: str, build, agent: str | None = None,
+                         max_cycles: int = ANDROID_FIX_MAX) -> dict:
+    """AF-50 — bounded, evidence-only self-repair for REAL Android build errors.
+
+    ``build`` is the existing engine build callable. A compiler failure with
+    structured findings (file/line/kind/message) is sent to the SAME generation
+    session through the existing ``fix_request`` path; no new session, no
+    message while the session is busy, no manual product edits. After every
+    repair the real build is retried and independently verified by the caller.
+    """
+    from core.engines.registry import EngineError
+    cycles = 0
+    last_sig: str | None = None
+    repair_log: list[dict] = []
+    while True:
+        try:
+            rep = dict(build())
+            rep["repair_cycles"] = cycles
+            rep["repair_log"] = repair_log
+            return rep
+        except EngineError as exc:
+            findings = [dict(f) for f in (getattr(exc, "findings", None) or [])
+                        if isinstance(f, dict)]
+            raw = findings or [{"file": "", "line": None, "kind": "build",
+                                "message": exc.message}]
+            sig_raw = json.dumps(
+                [{k: f.get(k) for k in ("file", "line", "kind", "message")}
+                 for f in raw], ensure_ascii=False, sort_keys=True)
+            sig = hashlib.sha256(sig_raw.encode("utf-8")).hexdigest()[:16]
+            if sig == last_sig:
+                raise EngineError(422,
+                    "خطای ساخت تکراری پس از اصلاح — چرخهٔ بینتیجه متوقف شد",
+                    findings=raw)
+            last_sig = sig
+            if cycles >= max_cycles:
+                raise EngineError(422,
+                    "ساخت اندروید پس از %d دور اصلاح واقعی ناموفق ماند" % cycles,
+                    findings=raw)
+            sid = generation_session(project)
+            if not sid:
+                raise EngineError(409,
+                    "هیچ نشست تولیدی برای ارسال خطای ساخت وجود ندارد")
+            st = state(sid)
+            interrupted = False
+            if st.get("running"):
+                # AF-50 — never prompt a busy session. That is exactly how
+                # AF-49's ECONNRESET/stall happened.
+                interrupt(sid)
+                interrupted = True
+                for _ in range(15):
+                    time.sleep(2)
+                    if not state(sid).get("running"):
+                        break
+                else:
+                    raise EngineError(409,
+                        "نشست پس از قطع صناعی همچنان busy باقی ماند — ارسال پیام ممنون")
+            err = st.get("last_error") or {}
+            if str(err.get("type") or "") == "provider.transport" and not interrupted:
+                # a transport error that never settled cannot accept a prompt
+                raise EngineError(409,
+                    "خطای transport مدل در نشست پاک نشده است؛ ادامه ایمن نیست")
+            errors = []
+            for f in raw[:6]:
+                loc = f.get("line")
+                msg = str(f.get("message") or "")[:400]
+                errors.append({
+                    "file": str(f.get("file") or "project"),
+                    "kind": str(f.get("kind") or "compile"),
+                    "message": ("خط %s: %s" % (loc, msg)) if loc else msg})
+            fx = fix_request(project, errors, cycle_no=cycles + 1,
+                             agent=agent, strategy="android-build-repair")
+            ok = wait_done(fx["session_id"], ANDROID_FIX_WAIT_S,
+                           since_message_id=fx.get("message_id"),
+                           headless=True, project=project)
+            if not ok:
+                raise EngineError(504,
+                    "دور اصلاح اندروید بدون شاهد واقعی متوقف شد (Session همان است)")
+            cycles += 1
+            repair_log.append({"cycle": cycles, "signature": sig,
+                               "findings": raw[:6]})
 
 
 def testrun_combined(project: str) -> dict:
@@ -569,8 +862,11 @@ def testrun_combined(project: str) -> dict:
     if not parts:
         note = (contract.get("note") or own.get("note")
                 or "فایل آزمون یا سطح اجرایی یافت نشد")
-        return {"ok": True, "ran": False, "no_coverage": True,
+        # AF-29 / ActionGate: zero executed tests is NOT success.
+        return {"ok": False, "ran": False, "no_coverage": True,
                 "note": "بدون پوشش تست — " + note,
+                "verification": action_gate.gate_test({"ran": False, "ok": False,
+                                                       "note": note}),
                 "own_tests": own, "contract": contract}
     all_ok = all(bool(p.get("ok")) for p in parts)
     notes = [p["note"] for p in parts if p.get("note")]
@@ -582,4 +878,5 @@ def testrun_combined(project: str) -> dict:
         res["output"] = own.get("output", "")
     if contract.get("ran") and not contract.get("ok"):
         res["errors"] = contract.get("errors", [])
+    res["verification"] = action_gate.gate_test(res)
     return res

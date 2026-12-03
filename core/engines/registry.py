@@ -8,10 +8,13 @@ from typing import Dict, Type
 
 
 class EngineError(Exception):
-    def __init__(self, status: int, message: str):
+    def __init__(self, status: int, message: str, findings: list | None = None):
         super().__init__(message)
         self.status = status
         self.message = message
+        # AF-50 — structured build failures (file/line/kind/message) for the
+        # agent's repair loop. Additive: existing callers are unchanged.
+        self.findings = findings or []
 
 
 ENGINE_REGISTRY: Dict[str, Type] = {}   # type_id -> engine class (فرمت ساده و افزونه‌پذیر)

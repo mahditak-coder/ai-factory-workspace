@@ -89,11 +89,11 @@ def _san(text: str, limit: int = 4000) -> str:
 def _run(argv: list[str], cwd: Path, timeout: float = 30.0,
          inp: bytes | None = None, env: dict | None = None) -> tuple[int, str, str]:
     """Fixed-argv subprocess (shell=False, no prompt, credential-safe env)."""
-    e = dict(env or os.environ)
+    # AF-29 — one boundary policy for every fixed-argv subprocess.
+    from core import boundary
+    e = boundary.clean_env(env)
     e["GIT_TERMINAL_PROMPT"] = "0"
     e["LC_ALL"] = "C"
-    for k in ("OPENCODE_SERVER_PASSWORD", "OPENCODE_SESSION_ID", "AI_AGENT"):
-        e.pop(k, None)
     try:
         p = subprocess.run(argv, cwd=str(cwd), capture_output=True, input=inp,
                            timeout=timeout, env=e, shell=False)

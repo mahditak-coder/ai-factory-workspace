@@ -246,3 +246,27 @@ def resolve_model(agent: dict) -> str:
     """Model override for an agent ('' = orchestrator/panel default)."""
     m = str(agent.get("model") or "").strip()
     return m if _MODEL_RE.match(m) else ""
+
+
+def alternative_model(agent_name: str) -> str:
+    """AF-47 — a REAL connected/enabled alternative model, or ''.
+
+    Never assumes a provider exists: the list comes from the live OpenCode
+    bridge, and the current agent's model is excluded.
+    """
+    from core.model_gateway import gateway
+    current = ""
+    try:
+        current = resolve_model(get_agent(agent_name))
+    except AgentError:
+        pass
+    try:
+        models = gateway().list_models()
+    except Exception:  # noqa: BLE001 — no verified list means no fallback
+        return ""
+    for m in models:
+        mid = "%s/%s" % (m.get("providerID") or "", m.get("modelID") or "")
+        if (m.get("active") and m.get("enabled") and mid != current and
+                _MODEL_RE.match(mid)):
+            return mid
+    return ""

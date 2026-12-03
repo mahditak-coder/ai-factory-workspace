@@ -65,8 +65,10 @@ _CRITICAL_ANDROID = [
 # مشوک: نیازمند قضاوت انسانی — گزارش می‌شود ولی انتشار را متوقف نمی‌کند.
 _WARNING = [
     ("suspicious-secret-literal",
+     # AF-46 — the optional closing quote matches JSON string keys too.
+     # Without it a shipped {"password": "..."} was invisible to the gate.
      re.compile(r"\b(password|passwd|secret|api[_-]?key|apikey|access[_-]?token"
-                r"|private[_-]?key|client[_-]?secret|auth[_-]?token)\b"
+                r"|private[_-]?key|client[_-]?secret|auth[_-]?token)\b[\"']?"
                 r"\s*[:=]\s*[\"']([^\"']{8,})[\"']")),
     ("suspicious-path-traversal",
      re.compile(r"[\"']\.\./")),
@@ -125,6 +127,29 @@ def _allowed_files(d: Path, mode: str) -> list[tuple[Path, str]]:
     return [(f, f.relative_to(d).as_posix())
             for f in sorted(d.rglob("*"))
             if f.is_file() and exporter._allowed(f, d)]
+
+
+def remediation(gate: dict | None) -> str:
+    """AF-47 — turn a REAL blocking finding into agent guidance.
+
+    Blocking the ZIP is not enough: the product itself must be corrected in
+    the same session. This text is fed to the existing repair prompt.
+    """
+    g = gate or {}
+    files = sorted({str(f.get("file") or "") for f in (g.get("critical") or [])
+                    if f.get("file")})
+    kinds = sorted({str(f.get("kind") or "") for f in (g.get("critical") or [])
+                    if f.get("kind")})
+    return (
+        "امنیت انتشار: اسکن واقعی محصول Secret حقیقی پیدا کرد "
+        "(فایلها: %s؛ نوع: %s). تحویل مسدود است تا محصول اصلاح شود. "
+        "هیچ رمز، API key یا Secretای را بهصورت متن صریح در فایل، تنظیمات، "
+        "دیتابیس، لاگ یا بسته خروجی نگه ندار. برای رمز اولیه (bootstrap) "
+        "از متغیر محیطی، ورود امن هنگام نصب، یا رمز یکبارمصرفی استفاده کن "
+        "که فقط یکبار در خروجی امن چاپ میشود و در پروژه ذخیره نمیشود. "
+        "فایل حاوی رمز را حذف کن و کد مربوطه را اصلاح کن؛ سپس تستها را دوباره اجرا کن."
+        % (", ".join(files[:12]) or "(نامشخص)", ", ".join(kinds[:8]) or "secret")
+    )
 
 
 def scan(project: str, mode: str = "export") -> dict:

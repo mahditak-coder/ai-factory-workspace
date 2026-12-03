@@ -73,8 +73,8 @@ def active_project(session_id: str = "") -> tuple[str | None, str]:
     if not session_id:
         return None, "نشست فعال مشخص نشد"
     try:
-        from core import opencode_bridge
-        loc = opencode_bridge._session_location(session_id)
+        from core.model_gateway import gateway
+        loc = gateway().session_location(session_id)
     except Exception as exc:  # noqa: BLE001 — bridge may be down
         return None, "مکان نشست خوانده نشد: %s" % str(exc)[:120]
     if not loc:

@@ -12,7 +12,7 @@ Quality additions (confident detection ONLY — no noisy heuristics):
     (relative imports and same-directory siblings) → definite error
   * js: require("./…") of a file that does not exist → definite error
   * warnings (probable, clearly separated): bare `except: pass`,
-    eval(/exec(, subprocess … shell=True, ssl verify=False,
+    eval(/exec(, subprocess … shell=True, غیرفعالکردن تأیید TLS,
     pickle.loads, TODO/FIXME left in code
 
 Final status (no fake scores/percents):
@@ -165,15 +165,18 @@ def evaluate(project: str, *, boot: bool = True) -> dict:
     own = {"ran": False, "ok": False, "note": "اجرا نشده (static-only)"}
     contract = {"ran": False, "ok": False, "errors": [],
                 "note": "اجرا نشده (static-only)"}
+    verification_error = False
     if boot:
         from core import runner, typetests
         try:
             own = runner.run_tests(project)
         except Exception as exc:             # noqa: BLE001 — honest record
+            verification_error = True
             own = {"ran": False, "ok": False, "note": f"خطا: {exc}"}
         try:
             contract = typetests.run(project)
         except Exception as exc:             # noqa: BLE001 — honest record
+            verification_error = True
             contract = {"ran": False, "ok": False, "errors": [],
                         "note": f"تست قرارداد اجرا نشد: {exc}"}
 
@@ -181,7 +184,7 @@ def evaluate(project: str, *, boot: bool = True) -> dict:
     tests_ok = (not own.get("ran") or own.get("ok")) and \
                (not contract.get("ran") or contract.get("ok"))
 
-    if errors or (own.get("ran") and not own.get("ok")) \
+    if verification_error or errors or (own.get("ran") and not own.get("ok")) \
             or (contract.get("ran") and not contract.get("ok")):
         status = "FAIL"
     elif warnings or not tests_ran:
@@ -192,6 +195,7 @@ def evaluate(project: str, *, boot: bool = True) -> dict:
     return {
         "project": project,
         "status": status,
+        "verification_error": verification_error,
         "errors": errors,
         "warnings": warnings,
         "tests": {"own": {k: own.get(k) for k in ("ran", "ok", "exit", "note")},

@@ -8,7 +8,9 @@ import os
 from pathlib import Path
 
 APP_NAME = "AI Factory"
-APP_VERSION = "0.4.0"
+# Version tracks the AF remediation phase (AF-47 = 0.47.0). This is the single
+# source of truth for /api/health, /api/status and the dashboard footer.
+APP_VERSION = "0.47.0"
 
 # AF-26 — an isolated root for reproducible, non-destructive tests.  When this
 # variable is set BEFORE the process imports core, every derived path (data/,
@@ -149,6 +151,28 @@ PROJECT_TYPE_SPECS = {
         "engine_label": 'اپلیکیشن اندروید (APK/AAB)',
         "panel_label": 'اپلیکیشن اندروید (APK/AAB)',
         "contract": '\nالزامات قرارداد تست (الزامی — اپ اندروید چیدمان minimal، بدون Gradle): AndroidManifest.xml در ریشه با ویژگی package و یک Activity دارای intent-filter LAUNCHER؛ پوشهٔ res/values/strings.xml با app_name فارسی؛ پوشهٔ java/ با کد کامل Activity (بدون placeholder، بدون وابستگی خارجی، بدون مجوز اینترنت مگر ضرورت صریح)؛ ساخت نهایی توسط موتور اندروید AI Factory انجام می‌شود (aapt2/javac/d8/apksigner) — فایل‌های Gradle و Android SDK کامل را نساز.',
+        "scaffold": False,
+    },
+    # AF-47 — PHP/WordPress first-class: real php -l + plugin structure.
+    'wordpress': {
+        "engine_label": 'افزونه WordPress / WooCommerce',
+        "panel_label": 'افزونه WordPress / WooCommerce',
+        "contract": '\nالزامات قرارداد تست (الزامی — افزونه WordPress): '
+                    'فایل اصلی PHP با هدر استاندارد Plugin Name؛ ساختارIncludes/Admin/Frontend '
+                    'داخل پوشهای به نام افزونه؛ shortcode واقعی با add_shortcode؛ '
+                    'صفحه تنظیمات پیشخوان با add_options_page/submenu_page؛ '
+                    'هماهنگی واقعی با WooCommerce (hookهای woocommerce_*)؛ '
+                    'تمام فایلهای PHP بدون خطای php -l؛ بدون eval/shell/clid و بدون '
+                    'رمز یا کلید متن صریح. اجرای real WordPress در محیط فعلی NOT TESTED '
+                    'است؛ سازگاری اجرایی ادعا نشود.',
+        "scaffold": False,
+    },
+    'php': {
+        "engine_label": 'سرویس PHP',
+        "panel_label": 'سرویس PHP',
+        "contract": '\nالزامات قرارداد تست (الزامی — PHP): index.php یا server.php '
+                    'در ریشه؛ تمام فایلهای PHP با php -l سبز؛ سرو توسط سرور داخلی PHP '
+                    'built-in server روی 127.0.0.1 و پورت محیط؛ بدون رمز متن صریح.',
         "scaffold": False,
     },
     # AF-13: سرویس Node.js واقعی — قالب آمادهٔ stdlib-only (هیچ وابستگی خارجی)

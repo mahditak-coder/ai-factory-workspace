@@ -626,17 +626,42 @@ def run(project: str | None = None, text: str = "", confirm: bool = False,
         result["note"] = "خروجی محلی سالم است ولی ذخیره در Downloads ناموفق شد"
         return _append_report(result)
 
-    # 5) Git + GitHub sync — ROOT IS PINNED TO THIS PROJECT, never AI Factory.
+    # 5) AF-29 ActionGate — git/GitHub is a SENSITIVE operation. It is only
+    # attempted when real, verified preconditions exist. A missing artifact,
+    # failed test, or AI-Factory-root repository BLOCKS it before any command.
+    from core import action_gate as ag, opstatus as ost
     prep = result.get("git_prepare") or {}
+    root_risk = any(("ریشهٔ AI Factory" in str(x) or "ریشه AI Factory" in str(x))
+                    for x in p["risks"])
+    preconditions = [
+        ag.evidence(ost.PASS if result["build"]["status"] == OK else ost.FAIL,
+                    "build", str(result["build"].get("kind") or "")),
+        ag.evidence(ost.PASS if v["ok"] else ost.FAIL, "artifact-validation",
+                    ", ".join(v["problems"]) if v["problems"] else "ok"),
+        ag.evidence(ost.PASS if deliver["status"] == OK else ost.FAIL,
+                    "delivery", deliver.get("note", "")),
+        ag.evidence(ost.PASS if result["tests"]["status"] == OK else
+                    (ost.FAIL if result["tests"]["status"] == FAIL else ost.NOT_TESTED),
+                    "tests", result["tests"].get("note", "")),
+        ag.evidence(ost.BLOCKED if root_risk else ost.PASS, "scope",
+                    "مخزن ریشهٔ AI Factory" if root_risk else "مخزن پروژه"),
+    ]
+    result["git_preconditions"] = ost.summary(preconditions)
     if prep.get("status") == SKIP:      # user declined repo creation → no push
         sync = {"status": SKIP, "note": "کاربر اتصال مخزن را تأیید نکرد — ارسال نشد",
                 "steps": [], "committed": False, "commit_count": 0}
     else:
         try:
+            ag.require(preconditions, "git-sync-preconditions")
             sync = git_sync.commit_and_push(
                 project, root=d,
                 message="Smart Release %s v%s" % (project, p["version"]),
                 push=bool(push))
+        except ag.ActionDenied as exc:
+            log.warning("git sync blocked by preconditions: %s", exc)
+            sync = {"status": FAIL, "note": "پیششرط عملیات حساس تأیید نشد: %s"
+                    % exc.summary["status"], "steps": [], "committed": False,
+                    "commit_count": 0, "verification": exc.summary}
         except Exception as exc:  # noqa: BLE001 — never fake a sync
             log.exception("git sync failed: %s", project)
             sync = {"status": FAIL, "note": "خطای داخلی همگامسازی: %s" % exc, "steps": []}

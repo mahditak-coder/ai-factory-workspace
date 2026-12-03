@@ -119,7 +119,10 @@ PY_TYPES = {"api", "ai-tool", "fullstack", "fullstack-python"}
 
 # Factory-internal / dev-time files that must never ship in a release
 RELEASE_NAME_EXCLUDES = {"meta.json"}              # factory registry, not app source
-RELEASE_DIR_EXCLUDES = {"tests"}                   # unittest suites are dev-time
+# AF-24: both spellings are dev-time test suites — neither may ship. A real
+# teacher-android bundle had test/cloud_server.test.js (with a test password
+# literal) leaking into releases because only the plural form was excluded.
+RELEASE_DIR_EXCLUDES = {"tests", "test"}           # unittest suites are dev-time
 RELEASE_TEST_FILE_RE = re.compile(r"(^|/)test_[^/]*\.py$")
 RELEASE_FORBIDDEN_RE = re.compile(
     r"(^|/)(meta\.json|\.env|opencode\.json|server\.out|\.factory)$"

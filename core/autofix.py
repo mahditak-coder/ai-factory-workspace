@@ -168,16 +168,23 @@ ERRK_MAX = 80
 
 
 def run(project: str, *, agent: str | None = None,
-        boot: bool = True) -> dict:
+        boot: bool = True, strategy: str | None = None) -> dict:
     """One controlled auto-fix cycle for *project* (must be a factory
     project). Never touches files outside the project. Returns the full
     quality report with fix/rollback evidence."""
     d = paths.project_dir(project)
+    # AF-41 — capture the pre-change baseline BEFORE any model edit, so a
+    # later build()/reanalysis cannot erase the real before/after diff.
+    try:
+        from core import project_snapshot
+        report_baseline = project_snapshot.set_baseline(project)
+    except Exception:  # noqa: BLE001 — optional evidence
+        report_baseline = {"status": "unavailable"}
     pre = qualitymod.evaluate(project, boot=boot)
     report = {
         "project": project, "started": time.strftime("%Y-%m-%dT%H:%M:%S"),
         "before": pre, "fix": None, "after": None, "status": pre["status"],
-        "rolled_back": False, "note": "",
+        "rolled_back": False, "note": "", "baseline": report_baseline,
     }
     if pre["status"] == "PASS":
         report["note"] = "خطای قطعی یا آزمون سرخ وجود ندارد — اصلاحی انجام نشد"
@@ -231,9 +238,10 @@ def run(project: str, *, agent: str | None = None,
     fix = {"requested_files": targets, "model_ok": None, "scope": None}
     try:
         req = factory.fix_request(project, errs, cycle_no=2, agent=agent,
-                                  files=targets)
+                                  files=targets, strategy=strategy)
         done = factory.wait_done(req["session_id"], timeout=FIX_WAIT_S,
-                                 since_message_id=req["message_id"])
+                                 since_message_id=req["message_id"],
+                                 headless=True, project=project)
         fix["model_ok"] = bool(done)
         if not done:
             fix["note"] = "مدل در مهلت پاسخ نداد (بدون خطای مدل ثبت‌شده)"
@@ -241,6 +249,18 @@ def run(project: str, *, agent: str | None = None,
         fix["model_ok"] = False
         fix["note"] = "درخواست اصلاح ناموفق: %s" % str(exc)[:200]
     report["fix"] = fix
+    if not fix["model_ok"]:
+        # The model never produced a verified turn — do NOT evaluate or claim
+        # a repair; roll back to the exact snapshot and report honestly.
+        rb = _rollback(d, before_manifest, snap_dir)
+        report["rolled_back"] = bool(rb.get("ok"))
+        report["rollback"] = rb
+        report["status"] = "FAIL"
+        report["note"] = "مدل اصلاح را اجرا نکرد —rollback %s" % (
+            "موفق" if rb.get("ok") else "ناموفق!")
+        _save_report(d, report)
+        shutil.rmtree(snap_dir, ignore_errors=True)
+        return report
 
     # ---- scope control: out-of-scope change ⇒ rollback ----
     after_manifest = _manifest(d)
@@ -248,8 +268,8 @@ def run(project: str, *, agent: str | None = None,
     fix["scope"] = scope
     if not scope["in_scope"]:
         rb = _rollback(d, before_manifest, snap_dir)
-        report["rolled_back"] = True
-        report["note"] = ("تغییر خارج از فایل‌های هدف (%s) — rollback %s"
+        report["rolled_back"] = bool(rb.get("ok"))
+        report["note"] = ("تغییر خارج از فایلهای هدف (%s) — rollback %s"
                           % (", ".join(scope["out_of_scope"][:5]),
                              "موفق" if rb["ok"] else "ناموفق!"))
         report["rollback"] = rb
@@ -263,6 +283,27 @@ def run(project: str, *, agent: str | None = None,
         shutil.rmtree(snap_dir, ignore_errors=True)
         return report
 
+    # AF-40 — real post-change diff, targeted re-analysis and related test
+    # selection. Results are evidence; PASS still requires the real test gate.
+    try:
+        from core import project_snapshot
+        # Real before/after diff from the independent baseline (AF-41).
+        diff = project_snapshot.changed_files(project)
+        report["file_diff"] = diff
+        changed = list(dict.fromkeys(
+            (diff.get("modified") or []) + (diff.get("added") or []) +
+            (diff.get("removed") or []) + list(scope.get("changed") or [])))
+        re = project_snapshot.reanalyze(project, changed)
+        report["code_impact_after"] = re.get("impact") or {}
+        report["changed_files"] = changed
+        rel = project_snapshot.related_test_command(project, changed)
+        report["related_test"] = rel
+        if rel.get("command") and boot:
+            ran = project_snapshot.run_related_tests(project, changed)
+            report["related_test_run"] = ran
+    except Exception as exc:  # noqa: BLE001 — optional evidence
+        report["code_intelligence_note"] = str(exc)[:200]
+
     # ---- re-test: keep ONLY if fully green ----
     post = qualitymod.evaluate(project, boot=boot)
     report["after"] = post
@@ -275,7 +316,7 @@ def run(project: str, *, agent: str | None = None,
             "fixed files=%s" % ",".join(scope["changed"][:8]))
     else:
         rb = _rollback(d, before_manifest, snap_dir)
-        report["rolled_back"] = True
+        report["rolled_back"] = bool(rb.get("ok"))
         report["rollback"] = rb
         report["status"] = post["status"]
         report["note"] = ("خطا پس از اصلاح باقی/بدتر شد — rollback %s؛ "

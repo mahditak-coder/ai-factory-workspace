@@ -81,7 +81,7 @@ log.addHandler(_console)
 # ------------------------------------------------------------- helpers ------
 
 from core import paths as _paths
-from core.opencode_bridge import OcError
+from core.model_gateway import OcError
 
 
 def _resolve_safe(base: Path, rel: str) -> Path:
@@ -200,12 +200,12 @@ def _server_is_ours() -> bool:
 
 def _oc_serve_info() -> dict:
     try:
-        from core import opencode_bridge
+        from core.model_gateway import gateway
         try:
-            opencode_bridge.ensure_running()  # status spawns serve when down
+            gateway().ensure_available()       # status spawns serve when down
         except Exception:                     # noqa: BLE001 report as-is
             pass
-        return opencode_bridge.status()
+        return gateway().status()
     except Exception as exc:  # noqa: BLE001
         log.error("opencode status failed: %s", exc)
         return {"running": False, "error": str(exc)}
@@ -239,6 +239,78 @@ def _remove_pid() -> None:
         PID_FILE.unlink()
     except FileNotFoundError:
         pass
+
+
+# --------------------------------------------------------- SSE replay ring ---
+
+class _SSEReplayRing:
+    """Bounded, in-memory replay buffer for the SSE proxy (transport layer).
+
+    Part of the SSE transport itself — NOT a second event registry.  ``agent_events``
+    stays the single durable record; this ring only holds the already-serialized
+    frames long enough for a browser reconnect to ask for missed events via the
+    standard ``Last-Event-ID`` header.  Every frame gets a monotonic integer id,
+    is scoped to one session (and optionally one project), and expires after a
+    short TTL so stale approval prompts are never replayed forever.
+    """
+
+    MAX_FRAMES = 500
+    TTL_S = 600.0
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._seq = 0
+        self._buf: dict[str, list[tuple[int, str, dict, float]]] = {}
+
+    def publish(self, session: str, project: str, payload: dict) -> int:
+        """Store one forwarded frame; return its monotonic SSE id.
+
+        The durable store owns the sequence number so ids stay monotonic even
+        across a server restart.  If it is unavailable we degrade to the
+        in-memory counter rather than dropping the live stream.
+        """
+        with self._lock:
+            try:
+                from core import sse_replay
+                seq = sse_replay.append(session, project, payload)
+            except Exception:  # noqa: BLE001 - never break the live stream
+                self._seq += 1
+                seq = self._seq
+            q = self._buf.setdefault(session, [])
+            q.append((seq, project, payload, time.time()))
+            cutoff = time.time() - self.TTL_S
+            self._buf[session] = [e for e in q[-self.MAX_FRAMES:]
+                                  if e[3] >= cutoff]
+            return seq
+
+    def replay(self, session: str, last_id: int,
+               project: str = "") -> list[tuple[int, dict]]:
+        """Frames after ``last_id`` for this session only (never other sessions).
+
+        Memory covers live reconnects; the durable store covers a server
+        restart.  Merge by sequence id so a frame is never sent twice.
+        """
+        merged: dict[int, dict] = {}
+        with self._lock:
+            cutoff = time.time() - self.TTL_S
+            for s, p, payload, t in self._buf.get(session, []):
+                if s > last_id and t >= cutoff and (not project or p == project):
+                    merged[s] = payload
+        try:
+            from core import sse_replay
+            for seq, payload in sse_replay.replay(
+                    session, last_id, project, self.TTL_S):
+                merged.setdefault(seq, payload)
+        except Exception:  # noqa: BLE001 - memory replay still works
+            pass
+        return [(s, merged[s]) for s in sorted(merged)]
+
+    def clear(self, session: str) -> None:
+        with self._lock:
+            self._buf.pop(session, None)
+
+
+_SSE_RING = _SSEReplayRing()
 
 
 # ------------------------------------------------------------ HTTP server ---
@@ -404,7 +476,9 @@ class Handler(BaseHTTPRequestHandler):
                 self._serve_static(route.removeprefix("/static/"))
             elif route in ("/style.css", "/app.js", "/work.js", "/workspace.html",
                            "/workspace.css", "/factory.js", "/factory.html",
-                           "/common.js", "/panel.js", "/favicon.svg"):
+                           "/common.js", "/panel.js", "/favicon.svg",
+                           "/design.css", "/design.js", "/msgtime.js",
+                           "/workflow.html", "/workflow.js", "/workflow.css"):
                 self._serve_static(route.removeprefix("/"))
             elif route == "/api/health":
                 self._json({"ok": True, "app": APP_NAME, "version": APP_VERSION})
@@ -444,6 +518,16 @@ class Handler(BaseHTTPRequestHandler):
                 self._api_tasks_list(q)
             elif route == "/api/tasks/view":
                 self._api_tasks_view(q)
+            elif route == "/api/tasks/ask":
+                self._api_tasks_ask(q)
+            elif route == "/api/reasoning/models":
+                self._api_reasoning_models(q)
+            elif route == "/api/reasoning/settings":
+                self._api_reasoning_settings_get()
+            elif route == "/api/interactions":
+                self._api_interactions_list(q)
+            elif route == "/api/interactions/events":
+                self._api_interactions_events(q)
             elif route == "/api/tasks/stats":
                 self._api_tasks_stats()
             elif route == "/api/pipeline":
@@ -466,6 +550,14 @@ class Handler(BaseHTTPRequestHandler):
                 self._api_factory_check(q)
             elif route == "/api/factory/quality":
                 self._api_factory_quality(q)
+            elif route == "/api/quality/gate":
+                self._api_quality_gate_view(q)
+            elif route == "/api/workflow/state":
+                self._api_workflow_state(q)
+            elif route == "/api/workflow/artifact":
+                self._api_workflow_artifact(q)
+            elif route == "/api/workflow/events":
+                self._api_workflow_events(q)
             elif route == "/api/factory/types":
                 self._api_factory_types(q)
             elif route == "/api/deploy/dests":
@@ -482,6 +574,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._api_factory_export_list_or_download(q)
             elif route == "/api/factory/version":
                 self._api_factory_version_get(q)
+            elif route == "/api/cloudflare/status":
+                self._api_cloudflare_status()
             # AF-03: موتور اندروید + Release Center
             elif route == "/api/engines":
                 self._api_engines_list()
@@ -558,6 +652,16 @@ class Handler(BaseHTTPRequestHandler):
                 self._api_tasks_release()
             elif route == "/api/tasks/retry":
                 self._api_tasks_retry()
+            elif route == "/api/tasks/answer":
+                self._api_tasks_answer()
+            elif route == "/api/reasoning/settings":
+                self._api_reasoning_settings_post()
+            elif route == "/api/interactions/answer":
+                self._api_interactions_answer()
+            elif route == "/api/interactions/cancel":
+                self._api_interactions_cancel()
+            elif route == "/api/interactions/archive":
+                self._api_interactions_archive()
             elif route == "/api/tasks/recover":
                 self._api_tasks_recover()
             elif route == "/api/pipeline/create":
@@ -590,6 +694,26 @@ class Handler(BaseHTTPRequestHandler):
                 self._api_factory_scaffold()
             elif route == "/api/factory/testrun":
                 self._api_factory_testrun()
+            elif route == "/api/quality/gate":
+                self._api_quality_gate()
+            elif route == "/api/workflow/start":
+                self._api_workflow_start()
+            elif route == "/api/workflow/run":
+                self._api_workflow_run()
+            elif route == "/api/workflow/approve":
+                self._api_workflow_approve()
+            elif route == "/api/workflow/reject":
+                self._api_workflow_reject()
+            elif route == "/api/workflow/revise":
+                self._api_workflow_revise()
+            elif route == "/api/workflow/retry":
+                self._api_workflow_retry()
+            elif route == "/api/workflow/goal":
+                self._api_workflow_goal()
+            elif route == "/api/workflow/ask":
+                self._api_workflow_ask()
+            elif route == "/api/workflow/answer":
+                self._api_workflow_answer()
             elif route == "/api/factory/deps":
                 self._api_factory_deps()
             elif route == "/api/factory/run":
@@ -637,6 +761,14 @@ class Handler(BaseHTTPRequestHandler):
                 self._api_android_release_state()
             elif route == "/api/factory/android/store-requirements":
                 self._api_android_store_req_save()
+            elif route == "/api/cloudflare/credentials":
+                self._api_cloudflare_save()
+            elif route == "/api/cloudflare/delete":
+                self._api_cloudflare_delete()
+            elif route == "/api/cloudflare/test":
+                self._api_cloudflare_test()
+            elif route == "/api/cloudflare/generate":
+                self._api_cloudflare_generate()
             elif route == "/api/panel/state":
                 self._error(405, "method not allowed")
             elif route == "/api/panel/init":
@@ -754,37 +886,37 @@ class Handler(BaseHTTPRequestHandler):
     # execution, no shell, secrets stay backend-side (Basic auth inside).
 
     def _api_oc_models(self) -> None:
-        from core import opencode_bridge
-        self._json({"ok": True, "models": opencode_bridge.models()})
+        from core.model_gateway import gateway
+        self._json({"ok": True, "models": gateway().list_models()})
 
     def _api_oc_sessions(self, q: dict) -> None:
-        from core import opencode_bridge
+        from core.model_gateway import gateway
         project = q.get("project", "")
         from core.paths import project_name_valid
         if not project_name_valid(project):
             raise PermissionError("invalid project name")
-        self._json({"ok": True, "sessions": opencode_bridge.sessions(project)})
+        self._json({"ok": True, "sessions": gateway().sessions(project)})
 
     def _api_oc_history(self, q: dict) -> None:
-        from core import opencode_bridge
+        from core.model_gateway import gateway
         session = q.get("session") or ""
         if not session.startswith("ses_") or "/" in session:
             self._error(400, "bad session id")
             return
-        history = opencode_bridge.history(session)
+        history = gateway().history(session)
         # a session is only visible if its directory lies inside projects/
         if "/projects/" not in history.get("directory", ""):
             raise PermissionError("session outside projects/ is not accessible")
         self._json({"ok": True, **history})
 
     def _api_oc_state(self, q: dict) -> None:
-        from core import opencode_bridge
+        from core.model_gateway import gateway
         session = q.get("session") or ""
         if not session.startswith("ses_") or "/" in session:
             self._error(400, "bad session id")
             return
         try:
-            st = opencode_bridge.state(session)
+            st = gateway().state(session)
         except OcError as exc:
             # AF-23: exc.code didn't exist on OcError (proven real bug) — any
             # bridge error during a state poll crashed into a confusing 500.
@@ -795,13 +927,29 @@ class Handler(BaseHTTPRequestHandler):
         st.pop("directory", None)               # no internal paths to browser
         self._json({"ok": True, **st})
 
-    def _api_oc_permissions(self, q: dict) -> None:
-        from core import opencode_bridge
-        session = q.get("session") or ""
+    def _assert_session_in_projects(self, session: str) -> dict:
+        """Reuse the SAME containment rule as state/history for permissions."""
+        from core.model_gateway import gateway
         if not session.startswith("ses_") or "/" in session:
             self._error(400, "bad session id")
-            return
-        self._json({"ok": True, "permissions": opencode_bridge.permissions(session)})
+            return {}
+        try:
+            st = gateway().state(session)
+        except Exception as exc:  # noqa: BLE001 - fail closed
+            raise PermissionError("session state unavailable") from exc
+        if "/projects/" not in st.get("directory", ""):
+            raise PermissionError("session outside projects/ is not accessible")
+        return st
+
+    def _api_oc_permissions(self, q: dict) -> None:
+        from core.model_gateway import gateway
+        raw = q.get("session") or ""
+        session = (raw[0] if isinstance(raw, list) else str(raw)).strip()
+        self._assert_session_in_projects(session)
+        items = gateway().permissions(session)
+        self._json({"ok": True, "session": session,
+                    "permissions": items, "pending_count": len(items),
+                    "awaiting_permission": bool(items)})
 
     def _api_oc_events(self, q: dict) -> None:
         """SSE proxy: stream live OpenCode events for ONE session only.
@@ -825,11 +973,28 @@ class Handler(BaseHTTPRequestHandler):
         if not session.startswith("ses_") or "/" in session:
             self._error(400, "bad session id")
             return
+        # SSE replay: browsers send Last-Event-ID on reconnect.  A query
+        # fallback supports clients that cannot set headers (harnesses/tests).
+        raw_last = (self.headers.get("Last-Event-ID") or
+                    q.get("last_event_id") or "0")
+        try:
+            last_id = int(str(raw_last).strip())
+        except (ValueError, TypeError):
+            last_id = 0
+        scope_project = str((q.get("project") or "").strip())
         try:
             opencode_bridge.ensure_running()
         except OcError as exc:
             self._error(exc.status, exc.message, stage="events")
             return
+        # AF-29 — resolve the project ONCE so every recorded event is scoped.
+        event_project = ""
+        try:
+            loc = opencode_bridge._session_location(session) or ""
+            if "/projects/" in loc:
+                event_project = loc.split("/projects/", 1)[1].split("/")[0]
+        except Exception:  # noqa: BLE001 — recording still works without a label
+            pass
         token = opencode_bridge.load_token()
         req = Request(OC_BASE_URL + "/api/event")
         req.add_header("Authorization", opencode_bridge._auth_header(token))
@@ -844,6 +1009,19 @@ class Handler(BaseHTTPRequestHandler):
         try:
             self.wfile.write(b"data: {\"ok\": true, \"proxy\": \"ai-factory\"}\n\n")
             self.wfile.flush()
+            # Replay missed frames BEFORE the live stream.  If the buffer has
+            # expired the browser still recovers final state from the API via
+            # the existing onopen/onerror polling path.
+            replayed = 0
+            for seq, payload in _SSE_RING.replay(session, last_id, scope_project):
+                body = ("id: %d\ndata: %s\n\n" % (
+                    seq, json.dumps(payload, ensure_ascii=False))).encode("utf-8")
+                self.wfile.write(body)
+                replayed += 1
+            if replayed:
+                self.wfile.flush()
+            log.info("sse replay session=%s from=%s frames=%s",
+                     session, last_id, replayed)
             while time.time() < upstream_deadline:
                 try:
                     with urlopen(req, timeout=15) as upstream:
@@ -862,16 +1040,35 @@ class Handler(BaseHTTPRequestHandler):
                                     evt = json.loads(text[5:].strip())
                                 except ValueError:
                                     continue
-                                if not (evt.get("type") or "").startswith("session."):
+                                etype = str(evt.get("type") or "")
+                                # permission.* is NOT session.* in real OpenCode.
+                                if not (etype.startswith("session.") or
+                                        etype.startswith("permission.")):
                                     continue
                                 data = evt.get("data") or {}
                                 if data.get("sessionID") != session:
                                     continue
+                                # AF-29 — record REAL tool/permission/outcome
+                                # events before they reach the browser.
+                                if (evt["type"] in opencode_bridge.OBSERVED_EVENTS
+                                        or isinstance(data.get("part"), dict)
+                                        and str((data.get("part") or {}).get("type", ""))
+                                        .startswith("tool")):
+                                    try:
+                                        from core import agent_events
+                                        agent_events.record(evt, event_project, session)
+                                    except Exception:  # noqa: BLE001
+                                        log.warning("tool event recording failed",
+                                                    exc_info=True)
                                 keep = {"type": evt["type"], "data": data}
                                 perm = opencode_bridge.permission_event_data(evt)
                                 if perm is not None:
                                     keep["permission"] = perm
-                                body = ("data: " + json.dumps(keep, ensure_ascii=False) + "\n\n").encode("utf-8")
+                                seq = _SSE_RING.publish(
+                                    session, event_project, keep)
+                                body = ("id: %d\ndata: %s\n\n" % (
+                                    seq, json.dumps(keep, ensure_ascii=False)
+                                )).encode("utf-8")
                                 self.wfile.write(body)
                                 self.wfile.flush()
                                 forwarded += 1
@@ -910,19 +1107,19 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True
 
     def _api_oc_session_create(self) -> None:
-        from core import opencode_bridge
+        from core.model_gateway import gateway
         data = self._read_json()
         if data is None:
             self._error(400, "invalid JSON body")
             return
         project = str(data.get("project", ""))
         title = str(data.get("title", "")).strip() or None
-        created = opencode_bridge.create_session(project, title)
+        created = gateway().create_session(project, title)
         log.info("workspace session created: %s", created.get("id"))
         self._json({"ok": True, "session": created}, 201)
 
     def _api_oc_message(self) -> None:
-        from core import opencode_bridge
+        from core.model_gateway import gateway
         data = self._read_json()
         if data is None:
             self._error(400, "invalid JSON body")
@@ -931,15 +1128,82 @@ class Handler(BaseHTTPRequestHandler):
         session = str(data.get("session_id", ""))
         text = str(data.get("text", ""))
         model = str(data.get("model", "") or "").strip()
+        variant = str(data.get("variant", "") or "").strip() or None
         if not session.startswith("ses_") or "/" in session:
             self._error(400, "bad session id")
             return
-        result = opencode_bridge.prompt(project, session, text, model or None)
+        task = self._start_tracked_execution(
+            project, ("پیام Workspace: " + text)[:2000], "direct-chat",
+            {"session_id": session})
+        try:
+            result = gateway().prompt(project, session, text, model or None,
+                                      variant=variant)
+        except Exception as exc:  # noqa: BLE001
+            from core import tasks as tasksmod
+            tasksmod.fail_task(task["id"],
+                "execution-failed:" + type(exc).__name__, retry=False)
+            raise
+        from core import tasks as tasksmod
+        tasksmod.finish_task(task["id"], {"ok": bool(result.get("ok"))})
+        self._json({"ok": True, "task_id": task["id"], **result})
+
+    # ---- Cloudflare Workers AI (independent of OpenCode) ----------------
+    def _api_cloudflare_status(self) -> None:
+        from core import cloudflare
+        self._json(cloudflare.status())
+
+    def _api_cloudflare_save(self) -> None:
+        from core import cloudflare
+        data = self._read_json()
+        if data is None:
+            self._error(400, "invalid JSON body")
+            return
+        try:
+            result = cloudflare.save(str(data.get("account_id") or ""),
+                                     str(data.get("token") or ""))
+        except cloudflare.CloudflareError as exc:
+            self._error(exc.status, (exc.reason + " — " + exc.message).strip(" —"))
+            return
         self._json({"ok": True, **result})
+
+    def _api_cloudflare_delete(self) -> None:
+        from core import cloudflare
+        result = cloudflare.clear()
+        self._json({"ok": True, **result})
+
+    def _api_cloudflare_test(self) -> None:
+        from core import cloudflare
+        try:
+            result = cloudflare.test_connection()
+        except cloudflare.CloudflareError as exc:
+            self._error(exc.status, (exc.reason + " — " + exc.message).strip(" —"))
+            return
+        self._json(result)
+
+    def _api_cloudflare_generate(self) -> None:
+        from core import cloudflare
+        data = self._read_json()
+        if data is None:
+            self._error(400, "invalid JSON body")
+            return
+        try:
+            result = cloudflare.generate_image(
+                str(data.get("prompt") or ""),
+                str(data.get("model") or cloudflare.DEFAULT_MODEL),
+                timeout_s=float(data.get("timeout_s") or cloudflare.DEFAULT_TIMEOUT_S),
+                save=data.get("save") is not True,
+            )
+        except cloudflare.CloudflareError as exc:
+            self._error(exc.status, (exc.reason + " — " + exc.message).strip(" —"))
+            return
+        except (TypeError, ValueError):
+            self._error(400, "پارامترهای نامعتبر")
+            return
+        self._json(result)
 
     def _api_oc_test_model(self) -> None:
         """AF-23: low-cost provider connection test with honest diagnosis."""
-        from core import opencode_bridge
+        from core.model_gateway import gateway
         data = self._read_json()
         if data is None:
             self._error(400, "بدنهٔ درخواست نامعتبر")
@@ -954,7 +1218,7 @@ class Handler(BaseHTTPRequestHandler):
             self._error(400, "providerID و modelID لازم است")
             return
         try:
-            res = opencode_bridge.test_model(project, provider_id, model_id,
+            res = gateway().test_model(project, provider_id, model_id,
                                              timeout_s=int(data.get("timeout_s") or 60))
         except OcError as exc:
             self._error(exc.status, exc.message, stage="test-connection",
@@ -965,7 +1229,7 @@ class Handler(BaseHTTPRequestHandler):
         self._json({"ok": True, **res})
 
     def _api_oc_interrupt(self) -> None:
-        from core import opencode_bridge
+        from core.model_gateway import gateway
         data = self._read_json()
         if data is None:
             self._error(400, "invalid JSON body")
@@ -974,11 +1238,11 @@ class Handler(BaseHTTPRequestHandler):
         if not session.startswith("ses_") or "/" in session:
             self._error(400, "bad session id")
             return
-        interrupted = opencode_bridge.interrupt(session)
+        interrupted = gateway().interrupt(session)
         self._json({"ok": True, "interrupted": interrupted})
 
     def _api_oc_permission_reply(self) -> None:
-        from core import opencode_bridge
+        from core.model_gateway import gateway
         data = self._read_json()
         if data is None:
             self._error(400, "invalid JSON body")
@@ -986,12 +1250,33 @@ class Handler(BaseHTTPRequestHandler):
         session = str(data.get("session_id", ""))
         request_id = str(data.get("request_id", ""))
         decision = str(data.get("decision", ""))
-        if not session.startswith("ses_") or "/" in session or not request_id:
-            self._error(400, "bad session/request id")
+        if not request_id:
+            self._error(400, "bad request id")
             return
-        opencode_bridge.permission_reply(session, request_id, decision)
+        self._assert_session_in_projects(session)
+        # AF-56 — one-shot reply; a late UI click cannot contradict an
+        # already-expired request. A reject carries a real, honest reason.
+        message = ("کاربر مجوز را رد کرد" if decision == "reject" else None)
+        replied = gateway().reply_once(session, request_id, decision,
+                                             message=message)
+        if not replied:
+            self._json({"ok": False, "error": "مجوز قبلاً پاسخ داده شده یا منقضی است"})
+            return
+        # AF-29 — record the FULL decision + the original request details.
+        try:
+            from core import agent_events
+            req = next((e for e in agent_events.events(session=session, limit=200)
+                        if e.get("kind") == "permission.request" and
+                        e.get("call_id") == request_id), None)
+            agent_events.record_permission_decision(
+                session, request_id, decision, actor="panel", request=req)
+        except Exception:  # noqa: BLE001 — recording never blocks the reply
+            log.warning("permission decision recording failed", exc_info=True)
         log.info("permission replied: session=%s request=%s decision=%s", session, request_id, decision)
-        self._json({"ok": True})
+        from core import action_gate
+        gate = action_gate.gate_permissions(decision)
+        self._json({"ok": decision in ("once", "always"),
+                    "verification": gate["status"]})
 
     # ---- Factory engine (v0.3.0) -----------------------------------------
 
@@ -1353,11 +1638,20 @@ class Handler(BaseHTTPRequestHandler):
             self._error(400, "invalid JSON body")
             return
         try:
+            meta = {}
+            if data.get("reasoning"):
+                from core import reasoning as _reasoning
+                lvl = str(data["reasoning"]).lower()
+                if lvl not in _reasoning.LEVELS:
+                    self._error(400, "سطح تفکر نامعتبر است")
+                    return
+                meta["reasoning"] = lvl
             t = tasksmod.add_task(str(data.get("project", "")).strip(),
                                   str(data.get("goal", "")),
                                   str(data.get("agent", "builder")).strip()
                                   or "builder",
-                                  data.get("max_attempts", 2))
+                                  data.get("max_attempts", 2),
+                                  meta=meta)
             self._json({"ok": True, "task": tasksmod._iso_view(t)}, 201)
         except tasksmod.TaskError as exc:
             self._error(exc.status, exc.message)
@@ -1372,10 +1666,226 @@ class Handler(BaseHTTPRequestHandler):
         self._tasks_transition("retry_task")
 
     def _api_tasks_recover(self) -> None:
-        from core import tasks as tasksmod
+        from core import orchestrator, tasks as tasksmod
+        # AF-35 — recovering while workers are alive races a live claim and
+        # can execute the same task twice.
+        if orchestrator.running():
+            self._error(409, "بازیابی تنها در زمانی مجاز است که workerها متوقفاند")
+            return
         recovered = tasksmod.recover_orphans()
         self._json({"ok": True, "recovered": tasksmod.view(recovered),
                     "count": len(recovered)})
+
+    def _api_tasks_ask(self, q: dict) -> None:
+        from core import tasks as tasksmod
+        try:
+            t = tasksmod.get_task(q.get("id", ""))
+        except tasksmod.TaskError as exc:
+            self._error(exc.status, exc.message)
+            return
+        if t.get("state") != "awaiting_user":
+            self._json({"ok": True, "awaiting": False, "state": t["state"]})
+            return
+        # The one-shot token IS the answer handle the caller needs; it is not
+        # a credential. Generic task lists still redact it via _iso_view.
+        ask = dict(t.get("ask") or {})
+        ask.pop("decision", None)
+        self._json({"ok": True, "awaiting": True, "task": t["id"],
+                    "project": t["project"], "ask": ask})
+
+    def _api_tasks_answer(self) -> None:
+        from core import tasks as tasksmod
+        data = self._read_json()
+        if data is None:
+            self._error(400, "invalid JSON body")
+            return
+        try:
+            t = tasksmod.answer_task(
+                str(data.get("id", "")).strip(),
+                str(data.get("token", "")).strip(),
+                str(data.get("answer", "")).strip())
+        except tasksmod.TaskError as exc:
+            self._error(exc.status, exc.message)
+            return
+        self._json({"ok": True, "resumed": t["id"], "state": t["state"]})
+
+    # ---- AF-51: reasoning control + live interaction center -------------
+    def _api_reasoning_models(self, q) -> None:
+        from core.model_gateway import gateway
+        from core import reasoning
+        goal = str((q.get("goal") or [""])[0] if isinstance(q.get("goal"), list)
+                   else (q.get("goal") or ""))
+        kind = str((q.get("kind") or [""])[0] if isinstance(q.get("kind"), list)
+                   else (q.get("kind") or ""))
+        self._json({"ok": True, "levels": list(reasoning.LEVELS),
+                    "default": reasoning.default_level(),
+                    "models": reasoning.catalog(gateway().list_models(),
+                                                goal, kind)})
+
+    def _api_reasoning_settings_get(self) -> None:
+        from core import reasoning
+        self._json({"ok": True, "reasoning_level": reasoning.default_level(),
+                    "levels": list(reasoning.LEVELS)})
+
+    def _api_reasoning_settings_post(self) -> None:
+        from core import reasoning
+        data = self._read_json() or {}
+        try:
+            rec = reasoning.set_default_level(data.get("reasoning_level"))
+        except ValueError as exc:
+            self._error(400, str(exc))
+            return
+        self._json({"ok": True, **rec})
+
+    @staticmethod
+    def _humanize_ask(question: str, reason: str) -> tuple[str, str]:
+        """AF-54 — replace internal policy names with plain human language."""
+        q = str(question or "")
+        r = str(reason or "")
+        if any(k in q for k in ("Policy", "policy-denied", "destructive-command",
+                                "outside-project-path", "server-start-forbidden",
+                                "network-forbidden", "Step interrupted")):
+            return ("عامل تلاش کرد کاری خارج از محدودهٔ ایمن پروژه انجام دهد. "
+                    "ادامهٔ ایمن بیخطر است یا بهتر است متوقف شود؟",
+                    "محدودیت امنیتی پروژه مانع ادامهٔ خودکار شد.")
+        if r.startswith("عملیات پرخطر"):
+            return q, r
+        if r:
+            return q, r
+        return q, "برای ادامهٔ درست، نظر شما لازم است."
+
+    def _interactions(self, project: str = "") -> dict:
+        from core import paths, tasks as tasksmod
+        out = []
+        for t in tasksmod.list_tasks():
+            ask = t.get("ask") or {}
+            if not ask:
+                continue
+            tid = t.get("id")
+            pname = t.get("project") or ""
+            if project and pname != project:
+                continue
+            st = t.get("state")
+            created = float(ask.get("created") or 0)
+            age = time.time() - created if created else 0
+            try:
+                paths.project_dir(pname)       # deleted project => not active
+                project_ok = True
+            except (PermissionError, FileNotFoundError):
+                project_ok = False
+            ctx = ask.get("context") or {}
+            decision = ctx.get("decision") if isinstance(ctx.get("decision"), dict) else {}
+            if ask.get("archived"):
+                status = "archived"
+            elif ask.get("answered") or t.get("ask_answer"):
+                status = "answered"
+            elif st == "awaiting_user":
+                if not project_ok:
+                    status = "orphaned"
+                elif age > 24 * 3600:
+                    status = "expired"
+                else:
+                    status = "open"
+            elif st in ("cancelled", "failed", "done"):
+                status = "task_stopped"
+            else:
+                status = "task_stopped"
+            raw_reason = str(ctx.get("reason") or decision.get("reason") or
+                             (ctx.get("ask") or {}).get("reason") or "")
+            question, reason = self._humanize_ask(ask.get("question"), raw_reason)
+            out.append({
+                "id": tid, "task": tid, "project": pname,
+                "agent": t.get("agent"), "kind": t.get("kind"),
+                "stage": ctx.get("stage") or st,
+                "question": question, "reason": reason[:300],
+                "options": ask.get("options") or [],
+                "recommended": str(decision.get("recommended") or
+                                   ctx.get("recommended") or "")[:120],
+                "action": ("confirm" if decision.get("decision") == "CONFIRM"
+                           else "resume" if ctx.get("stage") == "loop" else "question"),
+                "token": ask.get("token") if status == "open" else "",
+                "status": status, "active": status == "open",
+                "created": ask.get("created") or t.get("updated"),
+                "answered": ask.get("answered"),
+                "session": ctx.get("session_id") or "",
+            })
+        out.sort(key=lambda x: (x["active"], float(x.get("created") or 0)), reverse=True)
+        return {"items": out[:40],
+                "active_count": sum(1 for x in out if x["active"])}
+
+    def _api_interactions_list(self, q) -> None:
+        raw = q.get("project") or ""
+        project = (raw[0] if isinstance(raw, list) else str(raw)).strip()
+        self._json({"ok": True, **self._interactions(project)})
+
+    def _api_interactions_archive(self) -> None:
+        from core import tasks as tasksmod
+        data = self._read_json() or {}
+        ids = data.get("ids") or []
+        if not isinstance(ids, list):
+            self._error(400, "ids must be a list")
+            return
+        if not ids and data.get("all_old"):
+            ids = [x["task"] for x in self._interactions()["items"]
+                   if x["status"] in ("orphaned", "expired", "task_stopped")]
+        res = tasksmod.archive_asks([str(x) for x in ids],
+                                    note="AF-54 batch archive (no data deleted)")
+        self._json({"ok": True, **res})
+
+    def _api_interactions_answer(self) -> None:
+        from core import tasks as tasksmod
+        data = self._read_json() or {}
+        try:
+            t = tasksmod.answer_task(
+                str(data.get("id") or data.get("task") or "").strip(),
+                str(data.get("token") or "").strip(),
+                str(data.get("answer") or "").strip())
+        except tasksmod.TaskError as exc:
+            self._error(exc.status, exc.message)
+            return
+        self._json({"ok": True, "resumed": t["id"], "state": t["state"]})
+
+    def _api_interactions_cancel(self) -> None:
+        from core import tasks as tasksmod
+        data = self._read_json() or {}
+        tid = str(data.get("id") or data.get("task") or "").strip()
+        token = str(data.get("token") or "").strip()
+        try:
+            t = tasksmod.get_task(tid)
+        except tasksmod.TaskError as exc:
+            self._error(exc.status, exc.message)
+            return
+        ask = t.get("ask") or {}
+        if t.get("state") != "awaiting_user" or token != ask.get("token"):
+            self._error(403, "درخواست نامعتبر است یا قبلاً پاسخ داده شده است")
+            return
+        out = tasksmod.cancel_task(tid)
+        self._json({"ok": True, "cancelled": out["id"], "state": out["state"]})
+
+    def _api_interactions_events(self, q) -> None:
+        """SSE driven by the REAL task store (not a decorative widget)."""
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Connection", "keep-alive")
+        self.end_headers()
+        last = None
+        for _ in range(150):                 # bounded; browser reconnects
+            if self._stop_event.is_set() if hasattr(self, "_stop_event") else False:
+                break
+            payload = self._interactions(
+                str((q.get("project") or "").strip()))
+            items = payload["items"]
+            sig = json.dumps(payload, ensure_ascii=False, sort_keys=True)
+            if sig != last:
+                try:
+                    self.wfile.write(("data: " + json.dumps(
+                        payload, ensure_ascii=False) + "\n\n").encode())
+                    self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError, OSError):
+                    break          # browser disconnected — normal SSE close
+                last = sig
+            time.sleep(2.0)
 
     # ---- AF-18: integrated request→delivery pipeline ---------------------
 
@@ -1408,7 +1918,9 @@ class Handler(BaseHTTPRequestHandler):
             rec = pipeline.create(str(data.get("project", "")).strip(),
                                   str(data.get("goal", "")),
                                   str(data.get("agent", "builder")).strip()
-                                  or "builder")
+                                  or "builder",
+                                  reasoning=(str(data.get("reasoning") or "").lower()
+                                             or None))
         except pipeline.PipelineError as exc:
             self._error(exc.status, exc.message)
             return
@@ -1531,6 +2043,16 @@ class Handler(BaseHTTPRequestHandler):
         self._json({"ok": True, **memmod.reset_agent(
             str(data.get("name", "")).strip())})
 
+    def _start_tracked_execution(self, project: str, goal: str,
+                                 kind: str, meta: dict | None = None) -> dict:
+        """Create + claim a REAL task before any execution side effect."""
+        from core import tasks as tasksmod
+        task = tasksmod.add_task(project, goal or "اجرای بدون هدف",
+                                 agent="builder", max_attempts=1,
+                                 kind=kind, meta=meta)
+        tasksmod.claim_task(task["id"], "workspace-http")
+        return task
+
     def _api_factory_generate(self) -> None:
         from core import factory, requestcheck
         data = self._read_json()
@@ -1548,7 +2070,19 @@ class Handler(BaseHTTPRequestHandler):
             if not plan_txt:
                 self._error(409, "برنامه‌ای موجود نیست؛ ابتدا برنامه بسازید")
                 return
-            res = factory.generate(project, "اجرای برنامه تأییدشده", include_plan=plan_txt)
+            task = self._start_tracked_execution(
+                project, "اجرای برنامه تأییدشده", "generate")
+            try:
+                res = factory.generate(project, "اجرای برنامه تأییدشده",
+                                       include_plan=plan_txt)
+            except Exception as exc:  # noqa: BLE001 - honest failure status
+                from core import tasks as tasksmod
+                tasksmod.fail_task(task["id"],
+                    "execution-failed:" + type(exc).__name__, retry=False)
+                raise
+            from core import tasks as tasksmod
+            tasksmod.finish_task(task["id"], {"ok": bool(res.get("ok"))})
+            res["task_id"] = task["id"]
         elif goal:
             # P6-3 — dangerous/malicious requests never reach the model.
             rc = requestcheck.analyze(goal)
@@ -1558,8 +2092,18 @@ class Handler(BaseHTTPRequestHandler):
                 self._error(400, rc["note"])
                 return
             factory.append_history(project, "request-check", rc["note"])
-            res = factory.generate(project, goal, include_plan=None)
-            return self._json({"ok": True, "request_check": rc, **res})
+            task = self._start_tracked_execution(project, goal, "generate")
+            try:
+                res = factory.generate(project, goal, include_plan=None)
+            except Exception as exc:  # noqa: BLE001
+                from core import tasks as tasksmod
+                tasksmod.fail_task(task["id"],
+                    "execution-failed:" + type(exc).__name__, retry=False)
+                raise
+            from core import tasks as tasksmod
+            tasksmod.finish_task(task["id"], {"ok": bool(res.get("ok"))})
+            return self._json({"ok": True, "request_check": rc,
+                               "task_id": task["id"], **res})
         else:
             self._error(400, "هدف یا برنامه لازم است")
             return
@@ -1634,7 +2178,8 @@ class Handler(BaseHTTPRequestHandler):
         opts = {"kind": str(data.get("kind") or "apk"),
                 "sign": bool(data.get("sign")),
                 "version_code": data.get("version_code") or None,
-                "version_name": data.get("version_name") or None}
+                "version_name": data.get("version_name") or None,
+                "agent": str(data.get("agent") or "") or None}
         try:
             from core.engines import android as androidmod
             res = androidmod.start_build(project, opts)
@@ -1958,6 +2503,217 @@ class Handler(BaseHTTPRequestHandler):
             self._error(500, f"ارزیابی کیفیت ناموفق: {exc}")
             return
         self._json({"ok": True, "result": res})
+
+    def _api_quality_gate_view(self, q: dict) -> None:
+        # AF NEXT P5 — read the last persisted Quality Gate report.
+        project = q.get("project", "")
+        if not _Name.match(project):
+            self._error(400, "پروژه نامعتبر")
+            return
+        p = _paths.project_dir(project) / "quality" / "quality-report.json"
+        if not p.is_file():
+            self._json({"ok": True, "result": None,
+                        "note": "هیچ ارزیابی کیفیت ذخیرهای وجود ندارد"})
+            return
+        try:
+            self._json({"ok": True, "result": json.loads(
+                p.read_text(encoding="utf-8"))})
+        except (OSError, ValueError) as exc:
+            self._error(500, "گزارش کیفیت نامعتبر: %s" % exc)
+
+    def _api_quality_gate(self) -> None:
+        # AF NEXT P5 — run the REAL Quality Gate through governed tools.
+        data = self._read_json()
+        if data is None:
+            self._error(400, "invalid JSON body")
+            return
+        project = str(data.get("project", "")).strip()
+        if not _Name.match(project):
+            self._error(400, "پروژه نامعتبر")
+            return
+        engine = str(data.get("engine") or "").strip()
+        do_build = str(data.get("build", "1")) not in ("0", "false", "no")
+        from core import orchestrator
+        try:
+            res = orchestrator.quality_gate(project, engine, do_build=do_build)
+        except Exception as exc:  # noqa: BLE001 — honest failure
+            self._error(500, "ارزیابی کیفیت ناموفق: %s" % exc)
+            return
+        self._json({"ok": True, "result": res})
+
+    def _api_workflow_state(self, q: dict) -> None:
+        from core import workflow
+        project = q.get("project", "")
+        if not _Name.match(project):
+            self._error(400, "پروژه نامعتبر")
+            return
+        st = workflow.state(project)
+        self._json({"ok": True, "result": st,
+                    "note": "" if st else "no-workflow-for-project"})
+
+    def _api_workflow_artifact(self, q: dict) -> None:
+        project = q.get("project", "")
+        if not _Name.match(project):
+            self._error(400, "پروژه نامعتبر")
+            return
+        rel = str(q.get("path") or "")
+        try:
+            p = _resolve_project_path(project, rel)
+            _assert_not_secret(p, rel)
+        except Exception:  # noqa: BLE001 — fail closed on path policy
+            self._error(400, "مسیر Artifact رد شد")
+            return
+        if not p.is_file():
+            self._error(404, "Artifact یافت نشد")
+            return
+        types = {".svg": "image/svg+xml", ".wav": "audio/wav",
+                 ".png": "image/png", ".jpg": "image/jpeg",
+                 ".md": "text/markdown; charset=utf-8",
+                 ".html": "text/html; charset=utf-8",
+                 ".py": "text/plain; charset=utf-8",
+                 ".json": "application/json; charset=utf-8"}
+        data = p.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", types.get(p.suffix.lower(),
+                                                   "application/octet-stream"))
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _api_workflow_events(self, q: dict) -> None:
+        from core import workflow
+        project = q.get("project", "")
+        if not _Name.match(project):
+            self._error(400, "پروژه نامعتبر")
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Connection", "keep-alive")
+        self.end_headers()
+        last = -1
+        try:
+            for _ in range(150):          # bounded, like interactions SSE
+                st = workflow.state(project)
+                if st is None:
+                    break
+                if st.get("rev") != last:
+                    last = st.get("rev")
+                    frame = json.dumps(st, ensure_ascii=False).replace("\n", " ")
+                    self.wfile.write(("data: " + frame + "\n\n").encode("utf-8"))
+                    self.wfile.flush()
+                time.sleep(2)
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            pass
+
+    def _workflow_result(self, result: dict) -> None:
+        ok = result.get("status") in ("PASS", "ok")
+        self._json({"ok": ok, "result": result})
+
+    def _api_workflow_start(self) -> None:
+        from core import workflow
+        data = self._read_json()
+        if data is None:
+            self._error(400, "invalid JSON body")
+            return
+        project = str(data.get("project", "")).strip()
+        if not _Name.match(project):
+            self._error(400, "پروژه نامعتبر")
+            return
+        self._workflow_result(workflow.create(
+            project, str(data.get("product_type") or ""),
+            str(data.get("goal") or ""),
+            force_new=data.get("new") is True))
+
+    def _api_workflow_run(self) -> None:
+        from core import workflow
+        data = self._read_json()
+        if data is None:
+            self._error(400, "invalid JSON body")
+            return
+        project = str(data.get("project", "")).strip()
+        if not _Name.match(project):
+            self._error(400, "پروژه نامعتبر")
+            return
+        self._workflow_result(workflow.run_stage(
+            project, str(data.get("stage") or ""),
+            str(data.get("token") or ""), goal=str(data.get("goal") or "")))
+
+    def _api_workflow_approve(self) -> None:
+        from core import workflow
+        data = self._read_json()
+        if data is None:
+            self._error(400, "invalid JSON body")
+            return
+        try:
+            version = int(data.get("version"))
+        except (TypeError, ValueError):
+            self._error(400, "invalid version")
+            return
+        self._workflow_result(workflow.approve(
+            str(data.get("project") or ""), str(data.get("stage") or ""),
+            version, str(data.get("approval_id") or "")))
+
+    def _api_workflow_reject(self) -> None:
+        from core import workflow
+        data = self._read_json()
+        if data is None:
+            self._error(400, "invalid JSON body")
+            return
+        self._workflow_result(workflow.reject(
+            str(data.get("project") or ""), str(data.get("stage") or ""),
+            str(data.get("note") or "")))
+
+    def _api_workflow_revise(self) -> None:
+        from core import workflow
+        data = self._read_json()
+        if data is None:
+            self._error(400, "invalid JSON body")
+            return
+        self._workflow_result(workflow.revise(
+            str(data.get("project") or ""), str(data.get("stage") or ""),
+            str(data.get("note") or "")))
+
+    def _api_workflow_retry(self) -> None:
+        from core import workflow
+        data = self._read_json()
+        if data is None:
+            self._error(400, "invalid JSON body")
+            return
+        self._workflow_result(workflow.retry_failed(
+            str(data.get("project") or ""), str(data.get("stage") or ""),
+            str(data.get("note") or "")))
+
+    def _api_workflow_goal(self) -> None:
+        from core import workflow
+        data = self._read_json()
+        if data is None:
+            self._error(400, "invalid JSON body")
+            return
+        self._workflow_result(workflow.set_goal(
+            str(data.get("project") or ""), str(data.get("goal") or "")))
+
+    def _api_workflow_ask(self) -> None:
+        from core import workflow
+        data = self._read_json()
+        if data is None:
+            self._error(400, "invalid JSON body")
+            return
+        self._workflow_result(workflow.ask(
+            str(data.get("project") or ""), str(data.get("stage") or ""),
+            str(data.get("question") or ""), list(data.get("options") or []),
+            bool(data.get("allow_other")), str(data.get("question_id") or "")))
+
+    def _api_workflow_answer(self) -> None:
+        from core import workflow
+        data = self._read_json()
+        if data is None:
+            self._error(400, "invalid JSON body")
+            return
+        self._workflow_result(workflow.answer(
+            str(data.get("project") or ""), str(data.get("stage") or ""),
+            str(data.get("answer") or ""), str(data.get("question_id") or "")))
 
     def _api_factory_autofix(self) -> None:
         # AF-15 — ONE controlled fix cycle: snapshot → scoped model fix →
@@ -2350,12 +3106,35 @@ class Handler(BaseHTTPRequestHandler):
             if p.is_dir() and not p.name.startswith("."):
                 files = [f.name for f in p.iterdir() if f.is_file()]
                 stat = p.stat()
+                # ONE source of truth: meta.json. Missing metadata is reported
+                # honestly, never silently inferred as a valid project type.
+                meta = {}
+                meta_file = p / "meta.json"
+                if meta_file.is_file():
+                    try:
+                        meta = json.loads(meta_file.read_text(encoding="utf-8"))
+                    except (OSError, ValueError):
+                        meta = {}
+                complete = bool(str(meta.get("name") or "").strip() and
+                                str(meta.get("type") or "").strip())
                 items.append({
-                    "name": p.name,
+                    "id": p.name, "name": str(meta.get("name") or p.name),
+                    "path": p.name,
+                    "type": str(meta.get("type") or "unknown"),
+                    # Never invent a version: absent metadata stays unknown.
+                    "version": str(meta.get("version") or "unknown"),
+                    "status": "ok" if complete else "incomplete",
+                    "has_meta": meta_file.is_file(),
+                    "meta_complete": complete,
+                    "identity_source": "meta.json" if complete else "directory-name",
                     "files": len(files),
                     "modified": datetime.fromtimestamp(stat.st_mtime).isoformat(timespec="seconds"),
                 })
-        self._json({"ok": True, "projects": items})
+        # The count is derived from the SAME records, so the reported number
+        # of projects with incomplete metadata can never diverge from the list.
+        self._json({"ok": True, "projects": items,
+                    "meta_incomplete_count": sum(
+                        1 for it in items if not it["meta_complete"])})
 
     def _api_projects_create(self) -> None:
         data = self._read_json()
@@ -2367,16 +3146,15 @@ class Handler(BaseHTTPRequestHandler):
         if not _Name.match(name):
             self._error(400, "نام پروژه نامعتبر است (حروف، اعداد، خط تیره؛ حداکثر ۶۴ کاراکتر)")
             return
+        from core import factory
         project_dir = _resolve_safe(PROJECTS_DIR, name)
         if project_dir.exists():
-            raise FileExistsError("پروژه‌ای با این نام از قبل وجود دارد")
-        project_dir.mkdir()
-        (project_dir / "README.md").write_text(
-            f"# {name}\n\n{description or ('پروژه ساخته‌شده در ' + APP_NAME)}\n",
-            encoding="utf-8",
-        )
-        log.info("project created: %s", name)
-        self._json({"ok": True, "name": name}, 201)
+            raise FileExistsError("پروژهای با این نام از قبل وجود دارد")
+        # ONE canonical creation path: writes meta.json + canonical scaffold.
+        created = factory.create_project(name, "webpage", description)
+        log.info("project created: %s (canonical factory)", name)
+        self._json({"ok": True, "name": name,
+                    "type": created.get("type", "webpage")}, 201)
 
     def _api_files_list(self, q: dict) -> None:
         project = q.get("project", "")
@@ -2391,10 +3169,29 @@ class Handler(BaseHTTPRequestHandler):
                 rel = f.relative_to(project_dir)
                 if _is_secret(rel):
                     continue           # P5: private files are not listed
+                parts = [x.lower() for x in rel.parts]
+                vcs = ".git" in parts
+                factory_meta = ".factory" in parts
+                runtime = ("__pycache__" in parts or f.suffix.lower() in
+                           (".pyc", ".tmp", ".log", ".db") or
+                           str(rel).startswith("build/"))
+                if vcs:
+                    group = "vcs"
+                elif factory_meta:
+                    group = "factory"
+                elif runtime:
+                    group = "runtime"
+                else:
+                    group = "source"
+                generated = group in ("vcs", "factory", "runtime")
                 entries.append({
                     "path": rel.as_posix(),
                     "size_bytes": f.stat().st_size,
-                    "editable": f.suffix.lower() in TEXT_EXTENSIONS,
+                    "editable": (not generated and
+                                 f.suffix.lower() in TEXT_EXTENSIONS),
+                    "group": group, "generated": generated,
+                    "kind": "build-output" if str(rel).startswith("build/")
+                    else "runtime" if generated else "source",
                 })
         self._json({"ok": True, "project": project, "files": entries})
 
@@ -2490,9 +3287,24 @@ def main() -> int:
     if PID_FILE.exists() and _server_is_ours():
         print("server already running")
         return 1
+    # Recover tasks orphaned by a previous process BEFORE accepting requests.
+    try:
+        from core import tasks as _tasks
+        recovered = _tasks.recover_orphans()
+        if recovered:
+            log.info("recovered %d orphaned task(s) at startup", len(recovered))
+    except Exception as exc:  # noqa: BLE001 - never block the panel on it
+        log.warning("task orphan recovery failed: %s", type(exc).__name__)
     httpd = ThreadingHTTPServer((f"127.0.0.1", PORT), Handler)
     httpd.daemon_threads = True
     _write_pid()
+    # AF-56 — one controlled expiry watcher for unanswered permissions.
+    # Existing (legacy) requests are snapshotted and never auto-answered.
+    from core.model_gateway import gateway
+    try:
+        gateway().start_permission_watch()
+    except Exception as exc:  # noqa: BLE001 — never block the panel on it
+        log.warning("permission watcher could not start: %s", exc)
     log.info("%s %s started on http://127.0.0.1:%s", APP_NAME, APP_VERSION, PORT)
     try:
         httpd.serve_forever()

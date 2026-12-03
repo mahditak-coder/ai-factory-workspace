@@ -33,6 +33,27 @@ from core.engines import ziputil
 
 ANDROID_NS = "{http://schemas.android.com/apk/res/android}"
 
+# AF-50 — javac/aapt2 emit "file:line: error: message". Keep the REAL file,
+# line, kind and text so the agent can repair the exact source line.
+_COMPILE_LINE = re.compile(
+    r"^(?P<file>[^\s:]+):(?P<line>\d+):\s*(?P<kind>error|warning):\s*(?P<message>.+)$",
+    re.M)
+
+
+def _compile_findings(output: str, project_dir: Path | None = None) -> list[dict]:
+    out = []
+    for m in _COMPILE_LINE.finditer(output or ""):
+        f = m.group("file")
+        rel = f
+        if project_dir is not None:
+            try:
+                rel = str(Path(f).resolve().relative_to(project_dir.resolve()))
+            except (ValueError, OSError):
+                rel = f
+        out.append({"file": rel, "line": int(m.group("line")),
+                    "kind": m.group("kind"), "message": m.group("message").strip()})
+    return out[:20]
+
 # مسیرهای ابزار — قابل بازنویسی با env (بدون ثابت‌های مخفی)
 SDK_JAR = Path(os.environ.get("AF_ANDROID_JAR",
                               str(Path.home() / "android-sdk-termux/platforms/android-35/android.jar")))
@@ -281,7 +302,11 @@ class AndroidEngine:
         if proc.returncode != 0:
             out = ((proc.stderr or "") + "\n" + (proc.stdout or "")).strip()
             log(step, out[-1200:], "fail")
-            raise EngineError(500, f"مرحله «{step}» ناموفق بود")
+            findings = _compile_findings(out, Path(cwd) if cwd else None)
+            if not findings:
+                findings = [{"file": "", "line": None, "kind": step,
+                             "message": out[-900:]}]
+            raise EngineError(500, f"مرحله «{step}» ناموفق بود", findings=findings)
         log(step, (proc.stdout or "")[-400:] or "ok")
         return proc.stdout or ""
 
@@ -335,8 +360,14 @@ class AndroidEngine:
                                     xml_declaration=True)
 
         # ---- 1) aapt2 compile
+        # AF-TEACHER-02: تصاویر منابع (mipmap/drawable مثل آیکون launcher) هم
+        # باید کامپایل شوند؛ پیش‌تر فقط XML گذر می‌کرد و ارجاع manifest به
+        # @mipmap/ic_launcher در aapt2 link شکست می‌خورد. این تغییر فقط دامنهٔ
+        # فایل‌های ورودی را گسترش می‌دهد (سازگار با پروژه‌های قبلی).
+        _RES_SUFFIXES = (".xml", ".png", ".jpg", ".jpeg", ".webp")
         flat_dir = build_dir / "flat"
-        for f in sorted((d / "res").rglob("*.xml")):
+        for f in sorted(p for p in (d / "res").rglob("*")
+                        if p.is_file() and p.suffix.lower() in _RES_SUFFIXES):
             self._run(log, f"aapt2 compile {f.relative_to(d)}",
                       [shutil.which("aapt2"), "compile", "-o", str(flat_dir), str(f)])
         flats = sorted(flat_dir.glob("*.flat"))
@@ -373,6 +404,26 @@ class AndroidEngine:
         apk = build_dir / "unsigned.apk"
         shutil.copy(build_dir / "base.apk", apk)
         ziputil.append_stored(apk, "classes.dex", dex.read_bytes())
+        # AF-49 — real general defect found by the staged Android build:
+        # projects with a WebView/HTML UI under assets/ compiled and were
+        # reported as a successful APK, while ZERO asset files were packaged.
+        # Package every non-secret asset with its original relative path.
+        asset_root = d / "assets"
+        asset_files = []
+        if asset_root.is_dir():
+            asset_files = sorted(
+                f for f in asset_root.rglob("*")
+                if f.is_file()
+                and f.suffix.lower() not in config.EXPORT_SECRET_SUFFIXES
+                and f.name not in config.EXPORT_SECRET_NAMES
+                and not any(part in config.EXPORT_SECRET_NAMES
+                            for part in f.parts))
+            for f in asset_files:
+                ziputil.append_stored(apk, f.relative_to(d).as_posix(),
+                                      f.read_bytes(), align=4)
+            if asset_files:
+                log("assets", "true packaged %d asset file(s) — real APK content"
+                    % len(asset_files))
         ziputil.rebuild_file(apk)                      # تراز نهایی ۴ بایتی
 
         artifacts: dict[str, dict] = {}
@@ -581,6 +632,26 @@ class AndroidEngine:
             names = set(z.namelist())
         if "classes.dex" not in names:
             raise EngineError(500, "classes.dex داخل APK نیست — بستهٔ خراب")
+        # AF-49 — verify the SAME asset contract at delivery time. If the
+        # source project is still available, every non-secret asset must be
+        # inside the APK; otherwise a "green" build could still ship a blank
+        # WebView UI.
+        try:
+            src = paths.project_dir(str(dmeta.get("name") or ""))
+        except (PermissionError, FileNotFoundError):
+            src = None
+        if src is not None and (src / "assets").is_dir():
+            missing_assets = [
+                f.relative_to(src).as_posix() for f in
+                (src / "assets").rglob("*")
+                if f.is_file()
+                and f.suffix.lower() not in config.EXPORT_SECRET_SUFFIXES
+                and f.name not in config.EXPORT_SECRET_NAMES
+                and f.relative_to(src).as_posix() not in names]
+            if missing_assets:
+                raise EngineError(500,
+                    "داراییها داخل APK نیستند (%d فایل): %s" %
+                    (len(missing_assets), ", ".join(missing_assets[:6])))
         signed = bool(dmeta.get("signed"))
         ver = self._verify_apk(log, apk, signed)       # apksigner فقط اگر signed
         b = ver["badging"]
@@ -783,7 +854,12 @@ def start_build(project: str, opts: dict) -> dict:
                 slog.add(step, message, status)
                 _log(step, message, status)
         try:
-            report = eng.build(project, opts, _Tee())
+            # AF-50 — real build failures go through the bounded same-session
+            # repair loop before a build is declared failed.
+            from core import factory as factorymod
+            report = factorymod.android_build_repair(
+                project, lambda: eng.build(project, opts, _Tee()),
+                agent=opts.get("agent") or None)
             with _status_lock:
                 _status[project].update({"running": False, "ok": True,
                                          "report": report, "steps": slog.steps})
