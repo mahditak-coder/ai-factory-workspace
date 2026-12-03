@@ -72,16 +72,27 @@ async function loadProjects() {
   try {
     const { projects } = await api("/api/projects");
     if (!projects.length) { el.textContent = "هیچ پروژه‌ای وجود ندارد — از فرم بالا بسازید."; return; }
-    el.innerHTML = `<ul class="list">` + projects.map(p =>
-      `<li><a href="#" class="open" data-name="${esc(p.name)}">${esc(p.name)}</a>` +
-      `<span class="muted">${p.files} فایل · ${esc(p.modified)}</span></li>`
-    ).join("") + `</ul>`;
-    el.querySelectorAll("a.open").forEach((a) =>
-      a.addEventListener("click", (ev) => {
-        ev.preventDefault();
-        openProject(a.dataset.name);
-      })
-    );
+    const render = (query) => {
+      const q = (query || "").trim().toLowerCase();
+      const shown = projects.filter((p) => !q || p.name.toLowerCase().includes(q));
+      if (!shown.length) { el.innerHTML = '<div class="af-empty">پروژهای با این نام یافت نشد.</div>'; return; }
+      el.innerHTML = `<div class="af-grid">` + shown.map((p) =>
+        `<a href="#" class="af-card af-project open" data-name="${esc(p.name)}">` +
+        `<span class="af-name">${esc(p.name)}</span>` +
+        `<span class="af-chip">${p.files} فایل</span>` +
+        `<span class="af-muted" dir="ltr">${esc(p.modified)}</span></a>`
+      ).join("") + `</div>`;
+      el.querySelectorAll("a.open").forEach((a) =>
+        a.addEventListener("click", (ev) => {
+          ev.preventDefault();
+          openProject(a.dataset.name);
+        })
+      );
+    };
+    render("");
+    const search = $("#projectSearch");
+    if (search) search.addEventListener("input", () => render(search.value));
+    window.AF_PROJECTS = projects;
   } catch (e) {
     el.textContent = "خطا: " + e.message;
   }
@@ -97,6 +108,8 @@ async function createProject(ev) {
       body: JSON.stringify({ name }),
     });
     $("#projectName").value = "";
+    currentProject = name;
+    localStorage.setItem("af.project", name);
     loadProjects();
   } catch (e) {
     $("#projects").textContent = "خطا: " + e.message;
@@ -106,6 +119,7 @@ async function createProject(ev) {
 /* ---------------- files ---------------- */
 async function openProject(name) {
   currentProject = name;
+  localStorage.setItem("af.project", name);
   $("#filesCard").hidden = false;
   $("#currentProject").textContent = "(" + name + ")";
   $("#editorWrap").hidden = true;
@@ -188,11 +202,11 @@ function msg(text, cls) {
 /* ---------------- P7-5: agents & tasks ---------------- */
 const TASK_LABEL = {
   queued: "در صف", running: "در حال اجرا", done: "انجام شد",
-  failed: "ناموفق", cancelled: "لغوشده",
+  failed: "ناموفق", cancelled: "لغوشده", awaiting_user: "منتظر پاسخ شما",
 };
 const TASK_CLS = {
   queued: "b-wait", running: "b-wait", done: "b-ok",
-  failed: "b-bad", cancelled: "b-bad",
+  failed: "b-bad", cancelled: "b-bad", awaiting_user: "b-wait",
 };
 
 async function loadAgents() {
@@ -251,14 +265,64 @@ async function loadTasks() {
   try {
     const { tasks } = await api("/api/tasks");
     const recent = tasks.slice(0, 12);
-    if (!recent.length) { el.textContent = "هنوز وظیفه‌ای ثبت نشده است."; return; }
-    el.innerHTML = `<ul class="list">` + recent.map((t) =>
-      `<li>` +
-      `<span class="badge ${TASK_CLS[t.state] || "b-wait"}">${TASK_LABEL[t.state] || t.state}</span> ` +
-      `<strong>${esc(t.project)}</strong> <span class="muted">با ${esc(t.agent)}</span>` +
-      `<div class="muted" style="font-size:.85rem;">${esc((t.goal || "").slice(0, 90))}</div>` +
-      (t.error ? `<div class="muted" style="font-size:.8rem;color:var(--bad);">${esc(t.error)}</div>` : "") +
-      `</li>`).join("") + `</ul>`;
+    if (!recent.length) { el.textContent = " هنوز وظیفهای ثبت نشده است."; return; }
+    const pending = recent.filter((t) => t.state === "awaiting_user");
+    const asks = {};
+    for (const t of pending) {
+      try {
+        const r = await api("/api/tasks/ask?id=" + encodeURIComponent(t.id));
+        if (r.awaiting) asks[t.id] = r.ask || {};
+      } catch (e) { asks[t.id] = { error: e.message }; }
+    }
+    el.innerHTML = `<ul class="list">` + recent.map((t) => {
+      const a = asks[t.id];
+      const fresh = a && (!a.created || (Date.now()/1000 - Number(a.created)) < 86400);
+      const askHtml = (t.state === "awaiting_user" && fresh) ? `
+        <details class="af-decision" open style="margin-top:.5rem;">
+          <summary><strong>سؤال عامل:</strong> ${esc((a && a.question) || "—")}</summary>
+          ${(a && a.options || []).length ? `<div class="af-actions">` +
+            a.options.map((o, i) => `<button class="btn small" data-opt="${i}">${esc(o)}</button>`).join(" ") + `</div>` : ""}
+          <div class="af-actions">
+            <input class="ask-text" placeholder="پاسخ متنی یا گزینه را وارد کنید">
+            <button class="btn small primary ask-send">ارسال پاسخ</button>
+          </div>
+          <div class="ask-msg muted"></div>
+        </details>` : "";
+      const done = (t.result && t.result.verification) ?
+        `<div class="muted" style="font-size:.75rem;">نتیجه: ${esc(t.result.verification)}</div>` : "";
+      return `<li data-task="${esc(t.id)}">` +
+        `<span class="badge ${TASK_CLS[t.state] || "b-wait"}">${TASK_LABEL[t.state] || t.state}</span> ` +
+        `<strong>${esc(t.project)}</strong> <span class="muted">با ${esc(t.agent)}</span>` +
+        `<div class="muted" style="font-size:.85rem;">${esc((t.goal || "").slice(0, 90))}</div>` +
+        (t.error ? `<div class="muted" style="font-size:.8rem;color:var(--bad);">${esc(t.error)}</div>` : "") +
+        done + askHtml + `</li>`;
+    }).join("") + `</ul>`;
+
+    el.querySelectorAll("li[data-task]").forEach((li) => {
+      const id = li.getAttribute("data-task");
+      const a = asks[id] || {};
+      const input = li.querySelector(".ask-text");
+      const msg = li.querySelector(".ask-msg");
+      li.querySelectorAll("[data-opt]").forEach((b) => b.addEventListener("click", () => {
+        input.value = (a.options || [])[Number(b.getAttribute("data-opt"))] || "";
+      }));
+      const send = li.querySelector(".ask-send");
+      if (send) send.addEventListener("click", async () => {
+        const answer = input.value.trim();
+        if (!answer) { msg.textContent = "پاسخی وارد نشد."; return; }
+        msg.textContent = "در حال ارسال…";
+        try {
+          const r = await api("/api/tasks/answer", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ id, token: a.token || "", answer }),
+          });
+          msg.textContent = "پاسخ ثبت شد — وظیفه مجدداً در صف اجرا است.";
+          setTimeout(loadTasks, 1200);
+        } catch (e) {
+          msg.textContent = "خطا: " + e.message;
+        }
+      });
+    });
   } catch (e) {
     el.textContent = "خطا: " + e.message;
   }
@@ -288,6 +352,7 @@ async function createTask(ev) {
         project: $("#taskProject").value,
         agent: $("#taskAgent").value,
         goal: $("#taskGoal").value.trim(),
+        reasoning: localStorage.getItem("af.reasoning") || "auto",
       }),
     });
     $("#taskGoal").value = "";
@@ -342,3 +407,12 @@ loadOrchestrator();
 loadTasks();
 fillTaskForm();
 setInterval(() => { loadOrchestrator(); loadTasks(); }, 5000);
+
+/* AF-53 — one action to enter Workspace with the chosen project */
+document.addEventListener("click", (e) => {
+  const b = e.target.closest && e.target.closest("#btnOpenWorkspace");
+  if (!b) return;
+  const picked = currentProject || (window.AF_PROJECTS || [])[0] && window.AF_PROJECTS[0].name;
+  if (picked) localStorage.setItem("af.project", picked);
+  location.href = "/workspace.html";
+});

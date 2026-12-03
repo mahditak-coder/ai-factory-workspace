@@ -5,21 +5,25 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>AI Factory — پنل مدیریت</title>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="design.css">
 </head>
 <body>
 <header>
   <div class="row headrow" style="justify-content:space-between; width:100%;">
-    <div class="nav">
-    <a href="/factory.html" class="navlink">🏭 کارخانه تولید</a>
-    <a href="/workspace.html" class="navlink">🤖 AI Workspace</a>
-    <span class="navlink" style="color:var(--accent); font-weight:700;">پنل</span>
-    </div>
+    <div class="af-nav" role="navigation" aria-label="ناوبری اصلی">
+  <span class="af-brandmark">AI Factory</span>
+  <a href="/" data-page="/">🏠 خانه</a>
+  <a href="/workspace.html" data-page="workspace">💬 Workspace</a>
+  <a href="/factory.html" data-page="deliver">📦 تحویل</a>
+  <a href="/workflow.html" data-page="workflow">🎬 استودیو</a>
+  <button class="af-theme" type="button" title="تغییر حالت روشن/تاریک" aria-label="تغییر تم">🌙</button>
+</div>
     <h1>🏭 AI Factory</h1>
     <button id="btnRefresh" class="btn small">↻ بروزرسانی</button>
   </div>
 </header>
 
-<main>
+<main class="af-home">
   <section class="card">
     <h2>وضعیت سیستم</h2>
     <div id="status" class="placeholder">در حال بارگذاری…</div>
@@ -35,12 +39,16 @@
     <div id="model" class="placeholder">در حال بارگذاری…</div>
   </section>
 
-  <section class="card">
-    <h2>پروژه‌ها</h2>
+  <section class="card" id="projectsCard">
+    <h2>پروژه‌ها <span class="af-chip">ادامه از جایی که ماندید</span></h2>
     <form id="newProjectForm" class="row">
       <input type="text" id="projectName" placeholder="نام پروژه (لاتین)" autocomplete="off" required>
       <button type="submit" class="btn">+ پروژه جدید</button>
     </form>
+    <div class="af-search">
+      <input id="projectSearch" type="search" placeholder="جستجوی پروژه…" aria-label="جستجوی پروژه">
+      <button id="btnOpenWorkspace" type="button" class="btn primary">💬 ورود به Workspace</button>
+    </div>
     <div id="projects" class="placeholder">در حال بارگذاری…</div>
   </section>
 
@@ -98,6 +106,7 @@
 </main>
 
 <footer>AI Factory <span class="af-version">—</span> — اجرا فقط روی localhost</footer>
+<script src="design.js"></script>
 <script src="/panel.js"></script>
 <script src="common.js"></script>
 <script src="app.js"></script>

@@ -151,6 +151,7 @@ const STATES = {
   generating: { label: "● در حال تولید فایل", cls: "st-wait" },
   tool:       { label: "● در حال اجرای ابزار", cls: "st-run" },
   permission: { label: "● منتظر تأیید کاربر", cls: "st-run" },
+  awaiting:   { label: "● منتظر پاسخ کاربر", cls: "st-wait" },
   testing:    { label: "● در حال بررسی و تست", cls: "st-wait" },
   fixing:     { label: "● در حال اصلاح خطا", cls: "st-wait" },
   ok:         { label: "● موفق", cls: "st-ok" },
@@ -217,7 +218,10 @@ function stopTicker() {
 function updateStallWarning() {
   const w = $("#stallWarn");
   const stallMs = S.lastActivity ? Date.now() - S.lastActivity : 0;
-  if (S.running && S.lastActivity && stallMs > 90_000) {
+  if (pendingPermissions.size || S.state === "permission") {
+    w.hidden = false;
+    w.textContent = "🔒 منتظر تأیید مجوز توسط شماست — مدل متوقف نشده است.";
+  } else if (S.running && S.lastActivity && stallMs > 90_000) {
     w.hidden = false;
     const secs = Math.floor(Date.now() / 1000) - Math.floor(S.lastActivity / 1000);
     w.textContent = "⚠ مدل بیش از " + faMin(secs) + " فعالیتی نشان نداده — احتمالاً منتظر است یا کار سنگینی در جریان است (شکست نیست؛ لغو در دسترس است)";
@@ -577,6 +581,11 @@ async function resolveServerState() {
   try {
     const st = await api("/api/oc/state?session=" + encodeURIComponent(sessionId));
     S.lastActivity = st.updated || 0;
+    await loadPendingPermissions();
+    if (pendingPermissions.size) {
+      setStatus("permission", { detail: "منتظر تأیید مجوز توسط شماست" });
+      return;
+    }
     if (st.running) {
       S.turnStart = st.busy || S.turnStart;
       setStatus("generating", { detail: "نشست مشغول است (تأیید سرور)" });
@@ -624,10 +633,16 @@ function openEvents() {
   if (!sessionId) return;
   const es = new EventSource("/api/oc/events?session=" + encodeURIComponent(sessionId));
   S.es = es;
+  es.onopen = () => { loadPendingPermissions(); };
   es.onmessage = (ev) => {
     let evt = null;
     try { evt = JSON.parse(ev.data); } catch { return; }
     if (evt.proxy) return;
+    /* SSE replay dedupe: a reconnect replays frames after Last-Event-ID.
+     * Never reprocess an event we already handled (no double approval). */
+    const id = parseInt(ev.lastEventId || "0", 10) || 0;
+    if (id && id <= (window.AF_LAST_SSE_ID || 0)) return;
+    if (id) window.AF_LAST_SSE_ID = id;
     recoverOk();
     handle(evt);
   };
@@ -648,6 +663,11 @@ function onConnectionLost() {
       const st = await api("/api/oc/state?session=" + encodeURIComponent(sessionId));
       recoverOk();
       S.lastActivity = st.updated || S.lastActivity;
+      await loadPendingPermissions();
+      if (pendingPermissions.size) {
+        setStatus("permission", { detail: "مجوز معلق بازیابی شد" });
+        return;
+      }
       if (st.running) {
         setStatus("generating", { detail: "بازیابی شد — نشست مشغول است" });
         openEvents();
@@ -864,6 +884,9 @@ function beginTurn(ts) {
 
 function handle(evt) {
   const t = evt.type;
+  const sid = (evt.data && evt.data.sessionID) ||
+              (evt.permission && evt.permission.sessionID) || "";
+  if (sid && sessionId && sid !== sessionId) return;  // stale-session event
   S.lastActivity = Date.now();               // every event = real activity
 
   /* --- lifecycle marks --- */
@@ -923,8 +946,8 @@ function handle(evt) {
     failBar("خطای مدل: " + (d.message || JSON.stringify(d).slice(0, 300)) + extra);
     reloadHistoryAfterTurn();   // AF-23: حتی پس از خطا، بخش دریافت‌شده گم نمی‌شود
   } else if (t.startsWith("session.permission") || evt.permission) {
-    setStatus("permission", { detail: "دسترسی لازم است تا ادامه دهد" });
-    renderPermission(evt.permission || evt.data);
+    applyPermissionEvent(evt.permission || evt.data);
+    loadPendingPermissions();
   } else {
     /* --- tool activity --- */
     const isTool = t.endsWith(".tool") || t.includes("tool");
@@ -973,33 +996,86 @@ function appendModelText(t, evt, isDelta) {
   scrollChat(false);          /* AF-23 (D): فقط وقتی کاربر نزدیک انتهاست */
 }
 
-/* ═══════════════════ permissions ═══════════════════ */
-let pendingPermission = null;
-function renderPermission(p) {
+/* ═══════════════════ permissions (AF-56) ═══════════════════ */
+let pendingPermissions = new Map();     // rid -> request, scoped to current session
+
+function hidePerm() {
+  const el = $("#permBar");
+  el.hidden = true;
+  el.innerHTML = "";
+  pendingPermissions.clear();
+}
+
+async function loadPendingPermissions() {
+  if (!sessionId) return;
+  try {
+    const r = await api("/api/oc/permissions?session=" + encodeURIComponent(sessionId));
+    const items = r.permissions || [];
+    const ids = items.map((p) => p.id || p.requestID).filter(Boolean);
+    // do not replace a richer SSE permission with a thinner API copy
+    const known = new Set(pendingPermissions.keys());
+    const sig = ids.join("|");
+    if (sig === (window.AF_PERM_SIG || "")) return;
+    window.AF_PERM_SIG = sig;
+    pendingPermissions = new Map();
+    items.forEach((p) => {
+      const rid = p.id || p.requestID;
+      if (rid) pendingPermissions.set(rid, p);
+    });
+    renderPermissions();
+  } catch (e) {
+    /* transient: SSE or the next poll will retry; never fake a decision */
+  }
+}
+
+function renderPermissions() {
   const bar = $("#permBar");
-  if (!p || !(p.id || p.requestID)) { bar.hidden = true; return; }
-  pendingPermission = p;
-  const rid = p.id || p.requestID;
-  const action = p.action || "؟";
-  const resource = p.resource || (p.resources ? p.resources.join(", ") : "");
-  bar.innerHTML =
-    `🔒 نیازمند تأیید شما: <b>${esc(action)}</b> ${esc(String(resource))}<br>` +
-    `<button class="btn small" data-d="once">اجازه یک‌بار</button> ` +
-    `<button class="btn small" data-d="always">همیشه</button> ` +
-    `<button class="btn small danger" data-d="reject">رد</button>`;
+  const items = [...pendingPermissions.values()];
+  if (!items.length) { hidePerm(); return; }
+  bar.innerHTML = items.map((p) => {
+    const rid = p.id || p.requestID;
+    const action = p.action || "؟";
+    const resources = Array.isArray(p.resources) && p.resources.length
+      ? p.resources.map(String).join(" | ") : String(p.resource || "");
+    return `<div class="af-perm" data-rid="${esc(rid)}">
+      <div>🔒 منتظر تأیید شما: <b>${esc(action)}</b> — ${esc(resources).slice(0, 180)}</div>
+      <div class="af-actions">
+        <button type="button" class="btn small" data-d="once">اجازه یکبار</button>
+        <button type="button" class="btn small" data-d="always">همیشه</button>
+        <button type="button" class="btn small danger" data-d="reject">رد</button>
+      </div><div class="af-msg"></div></div>`;
+  }).join("");
   bar.hidden = false;
-  bar.querySelectorAll("button").forEach((b) => b.addEventListener("click", async () => {
+  setStatus("permission", { detail: "منتظر تأیید مجوز توسط شماست" });
+  bar.querySelectorAll(".af-perm button").forEach((b) => b.addEventListener("click", async () => {
+    const wrap = b.closest(".af-perm");
+    const rid = wrap.getAttribute("data-rid");
+    const msg = wrap.querySelector(".af-msg");
+    msg.textContent = "در حال ارسال…";
     try {
-      await api("/api/oc/permission", {
+      const r = await api("/api/oc/permission", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ session_id: sessionId, request_id: rid, decision: b.dataset.d }),
+        body: JSON.stringify({ session_id: sessionId, request_id: rid,
+                               decision: b.dataset.d }),
       });
-      hidePerm();             // confirmed by server reply
-      pendingPermission = null;
-      // back to engine flow — further events refine it
-      setStatus("thinking");
-    } catch (e) { failBar("پاسخ مجوز: " + e.message); }
+      if (r && r.ok === false) { msg.textContent = r.error || "مجوز قبلاً پاسخ داده شد"; }
+      else msg.textContent = b.dataset.d === "reject" ?
+        "مجوز رد شد — نتیجهٔ واقعی ابزار نمایش داده میشود." : "مجوز تأیید شد.";
+      pendingPermissions.delete(rid);
+      window.AF_PERM_SIG = "";
+      await loadPendingPermissions();
+      await resolveServerState();
+    } catch (e) { msg.textContent = "خطا: " + e.message; }
   }));
+}
+
+function applyPermissionEvent(p) {
+  if (!p) return;
+  const rid = p.id || p.requestID;
+  if (!rid) return;
+  pendingPermissions.set(rid, p);
+  window.AF_PERM_SIG = "";
+  renderPermissions();
 }
 
 /* ═══════════════════ sending ═══════════════════ */
@@ -1032,7 +1108,8 @@ async function send(ev) {
   try {
     const res = await api("/api/oc/message", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ project, session_id: sessionId, text, model }),
+      body: JSON.stringify({ project, session_id: sessionId, text, model,
+        variant: currentReasoningVariant() }),
     });
     userMsg.dataset.mid = res.message_id || "";
     /* AF-01: زمان واقعی از تاریخچهٔ سرور خوانده می‌شود */
@@ -1390,30 +1467,62 @@ async function buildZip() {
   } catch (e) { $("#zipOut").textContent = "خطا: " + e.message; }
 }
 
+/* AF-RELIABILITY — drop all state tied to a previous project/session. */
+function resetSessionContext() {
+  try { if (S.es) { S.es.close(); S.es = null; } } catch (_) { S.es = null; }
+  hidePerm();
+  window.AF_PERM_SIG = "";
+  window.AF_LAST_SSE_ID = 0;
+  S.pendingPermissions = [];
+  renderChat();
+}
+
 /* ═══════════════════ wiring ═══════════════════ */
 $("#projSel").addEventListener("change", async (e) => {
   project = e.target.value; localStorage.setItem("af.project", project);
-  sessionId = ""; await loadSessions(); renderChat(); setStatus("idle");
-  setDetail(null); hideError();
+  sessionId = ""; resetSessionContext();
+  await loadSessions(); setStatus("idle"); setDetail(null); hideError();
 });
 $("#sessSel").addEventListener("change", async (e) => {
   sessionId = e.target.value;
   localStorage.setItem("af.session", sessionId);
+  resetSessionContext();
   await openSession();
 });
 $("#btnNew").addEventListener("click", newSession);
 $("#btnNewProj").addEventListener("click", newProject);
 $("#btnHistory").addEventListener("click", showHistory);
 $("#btnTestModel").addEventListener("click", testConnection);   /* AF-23 */
+
 $("#btnAbort").addEventListener("click", abortRun);
 $("#msgForm").addEventListener("submit", send);
 $("#provSel").addEventListener("change", () => {
   localStorage.setItem("af.provider", $("#provSel").value);
   fillProviderModels();     /* AF-23: مدلِ ذخیره‌شدهٔ همین Provider برمی‌گردد */
 });
-$("#modelSel").addEventListener("change", onModelChange);
+$("#modelSel").addEventListener("change", () => { onModelChange(); updateReasonBadge(); });
+$("#reasonSel").addEventListener("change", async () => {
+  const v = $("#reasonSel").value;
+  localStorage.setItem("af.reasoning", v);
+  updateReasonBadge();
+  try { await api("/api/reasoning/settings", { method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ reasoning_level: v }) }); } catch (e) { /* local setting still kept */ }
+});
 $("#modelVariant").addEventListener("change", () => {
   localStorage.setItem("af.variant", $("#modelVariant").value);
+});
+$("#btnArchiveOld").addEventListener("click", async () => {
+  try {
+    const r = await api("/api/interactions/archive", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ all_old: true }) });
+    const msg = $("#interactList .af-muted") || $("#interactList");
+    msg.textContent = `${r.count} درخواست قدیمی بایگانی شد (هیچ دادهای حذف نشد).`;
+  } catch (e) { failBar("بایگانی: " + e.message); }
+});
+$("#askScope").addEventListener("change", () => {
+  api("/api/interactions").then(renderInteractions).catch(() => {});
 });
 $("#btnRefreshFiles").addEventListener("click", loadFiles);
 $("#btnEditLoad").addEventListener("click", loadEdit);
@@ -1451,11 +1560,160 @@ async function loadHistory() {
   } catch (e) { failBar("تاریخچه: " + e.message); }
 }
 
+/* ═════════ AF-51: reasoning control + live interaction center ═════════ */
+let REASON_CATALOG = [];
+let INTERACTION_ES = null;
+
+function currentModelEntry() {
+  const mid = $("#modelSel").value || "";
+  return REASON_CATALOG.find((m) => m.id === mid) || null;
+}
+
+function currentReasoningVariant() {
+  const entry = currentModelEntry();
+  const level = $("#reasonSel").value || "auto";
+  const info = entry && entry.levels && entry.levels[level];
+  return (info && info.supported && info.variant) ? info.variant : "";
+}
+
+function updateReasonBadge() {
+  const entry = currentModelEntry();
+  const level = $("#reasonSel").value || "auto";
+  const badge = $("#reasonBadge"), info = $("#reasonInfo");
+  if (!entry) { badge.textContent = "—"; return; }
+  const rec = entry.levels[level] || {};
+  if (!rec.supported) {
+    badge.textContent = "پشتیبانی نمیشود";
+    badge.className = "wspill st-bad";
+    info.textContent = "مدل «" + entry.name + "» هیچ سطح تفکری ندارد؛ تنظیم قابل اعمال نیست.";
+  } else if (!rec.exact) {
+    badge.textContent = "نزدیکترین: " + rec.variant;
+    badge.className = "wspill st-wait";
+    info.textContent = "مدل سطح دقیق «" + level + "» را ندارد؛variant واقعی «" + rec.variant + "» اعمال میشود.";
+  } else {
+    badge.textContent = rec.variant;
+    badge.className = "wspill st-ok";
+    info.textContent = "سطح «" + level + "» باvariant واقعی «" + rec.variant + "» روی نشست اعمال میشود.";
+  }
+}
+
+async function loadReasoning() {
+  try {
+    const r = await api("/api/reasoning/models" +
+      (project ? "?project=" + encodeURIComponent(project) : ""));
+    REASON_CATALOG = r.models || [];
+    const sel = $("#reasonSel");
+    sel.value = localStorage.getItem("af.reasoning") || r.default || "auto";
+    updateReasonBadge();
+  } catch (e) {
+    $("#reasonInfo").textContent = "دریافت قابلیتهای تفکر ناموفق: " + e.message;
+  }
+}
+
+function renderInteractions(payload) {
+  const box = $("#interactList");
+  const all = (payload && payload.items) || [];
+  const scoped = $("#askScope") && $("#askScope").checked ?
+    all.filter((x) => !project || x.project === project) : all;
+  const open = scoped.filter((x) => x.active);
+  $("#askCount").textContent = String(open.length);
+  $("#askCount").className = "wspill " + (open.length ? "st-wait" : "st-idle");
+  if (!open.length) {
+    box.innerHTML = '<div class="af-empty"><div class="af-emoji">✨</div>در حال حاضر تصمیمی از طرف شما لازم نیست.</div>' +
+      (scoped.length ? `<details class="af-history"><summary>تاریخچهٔ تصمیمها (${scoped.length})</summary>${scoped.map(card).join("")}</details>` : "");
+    return;
+  }
+  box.innerHTML = open.map(card).join("") +
+    (scoped.length > open.length ? `<details class="af-history"><summary>تاریخچهٔ تصمیمها (${scoped.length - open.length})</summary>${scoped.filter(x=>!x.active).map(card).join("")}</details>` : "");
+  bindAskActions(box);
+}
+
+function card(a) {
+  const labels = { open: "نیازمند پاسخ", answered: "پاسخدادهشده",
+    cancelled: "لغوشده", expired: "منقضیشده", archived: "بایگانی شده",
+    orphaned: "پروژه غیرفعال", task_stopped: "وظیفه متوقفشده" };
+  const recommendation = a.recommended || (a.action === "confirm" ? "فقط پیشنمایش" : "");
+  const labelsByAction = a.action === "confirm" ?
+      ["تأیید و ادامه", "رد و توقف"] :
+      a.action === "resume" ? ["ادامهٔ ایمن", "توقف"] : ["ارسال پاسخ", "لغو درخواست"];
+  const options = (a.options || []).map((o) =>
+      `<button type="button" class="btn small ghost ask-opt ${o === recommendation ? "primary" : ""}" data-answer="${esc(o)}">${esc(o)}${o === recommendation ? " · پیشنهادی" : ""}</button>`).join(" ");
+  const when = a.created ? new Date(Number(a.created) * 1000).toLocaleString("fa-IR") : "—";
+  return `<div class="af-decision ask-item ${esc(a.status)}" data-ask="${esc(a.id)}" data-token="${esc(a.token || "")}">
+    <div class="ask-head"><strong>${esc(a.project || "—")}</strong>
+      <span class="af-chip">${esc(a.task || "")}</span>
+      <span class="af-muted">${when}</span>
+      <span class="af-chip ${a.active ? "wait" : ""}">${esc(labels[a.status] || a.status)}</span></div>
+    <div class="ask-q">${esc(a.question || "")}</div>
+    ${a.reason ? `<div class="ask-why">چرا لازم است: ${esc(a.reason)}</div>` : ""}
+    ${recommendation ? `<div class="af-muted" style="font-size:.78rem;">پیشنهاد: ${esc(recommendation)}</div>` : ""}
+    ${a.active ? `<div class="af-actions ask-actions">
+      <input class="ask-input" placeholder="پاسخ متنی یا گزینه را وارد کنید">
+      <button type="button" class="btn small primary ask-send">${esc(labelsByAction[0])}</button>${options}
+      <button type="button" class="btn small ask-cancel">${esc(labelsByAction[1])}</button></div>` : ""}
+    <div class="ask-msg af-muted"></div></div>`;
+}
+
+function bindAskActions(box) {
+  box.querySelectorAll(".ask-opt").forEach((b) => b.addEventListener("click", () => {
+    const item = b.closest(".ask-item");
+    item.querySelector(".ask-input").value = b.getAttribute("data-answer") || "";
+  }));
+  box.querySelectorAll(".ask-send").forEach((b) => b.addEventListener("click", async () => {
+    const item = b.closest(".ask-item");
+    const msg = item.querySelector(".ask-msg");
+    const answer = item.querySelector(".ask-input").value.trim();
+    if (!answer) { msg.textContent = "پاسخی وارد نشد."; return; }
+    msg.textContent = "در حال ارسال…";
+    try {
+      await api("/api/interactions/answer", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: item.getAttribute("data-ask"),
+          token: item.getAttribute("data-token"), answer }),
+      });
+      msg.textContent = "پاسخ فقط به همان وظیفه رسید — ادامه از همان نقطه.";
+    } catch (e) { msg.textContent = "خطا: " + e.message; }
+  }));
+  box.querySelectorAll(".ask-cancel").forEach((b) => b.addEventListener("click", async () => {
+    const item = b.closest(".ask-item");
+    const msg = item.querySelector(".ask-msg");
+    try {
+      await api("/api/interactions/cancel", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: item.getAttribute("data-ask"),
+          token: item.getAttribute("data-token") }),
+      });
+      msg.textContent = "درخواست لغو شد؛ فقط همان وظیفه متوقف شد.";
+    } catch (e) { msg.textContent = "خطا: " + e.message; }
+  }));
+}
+
+function openInteractions() {
+  if (INTERACTION_ES) return;
+  try {
+    INTERACTION_ES = new EventSource("/api/interactions/events");
+    INTERACTION_ES.onmessage = (e) => {
+      try { renderInteractions(JSON.parse(e.data)); } catch (_) { /* ignore */ }
+    };
+    INTERACTION_ES.onerror = () => { /* EventSource reconnects itself */ };
+  } catch (_) { /* polling fallback below */ }
+  setInterval(() => {
+    if (INTERACTION_ES && INTERACTION_ES.readyState === EventSource.CLOSED) {
+      api("/api/interactions").then(renderInteractions).catch(() => {});
+    }
+  }, 5000);
+}
+
 /* ═══════════════════ boot ═══════════════════ */
 (async () => {
   try {
+    /* AF-52 — موبایل: تنظیمات پیشفرض بسته تا گفتگو و تأییدها در دسترس باشند */
+    const cfg = document.getElementById("cfgDetails");
+    if (cfg) cfg.open = window.innerWidth > 720;
     await Promise.all([initVersionBadges(), checkOc(), loadProjects()]);
     await loadModels();
+    await loadReasoning();
+    openInteractions();
     await loadSessions();
     if (sessionId) await openSession();
     else setStatus("idle");
@@ -1468,3 +1726,4 @@ async function loadHistory() {
 })();
 /* periodic safety re-check of opencode connection */
 setInterval(() => { if (!document.hidden) checkOc().catch(() => {}); }, 30_000);
+setInterval(() => { if (!document.hidden && sessionId) loadPendingPermissions(); }, 5000);

@@ -6,15 +6,19 @@
 <title>AI Workspace — AI Factory</title>
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="workspace.css">
+<link rel="stylesheet" href="design.css">
 </head>
 <body class="ws">
 
 <nav class="ws-topnav">
-  <div class="ws-nav">
-    <a href="/" class="navlink">پنل مدیریت</a>
-    <a href="/factory.html" class="navlink">کارخانه</a>
-    <span class="navlink active">AI Workspace</span>
-  </div>
+  <div class="af-nav" role="navigation" aria-label="ناوبری اصلی">
+  <span class="af-brandmark">AI Factory</span>
+  <a href="/" data-page="/">🏠 خانه</a>
+  <a href="/workspace.html" data-page="workspace">💬 Workspace</a>
+  <a href="/factory.html" data-page="deliver">📦 تحویل</a>
+  <a href="/workflow.html" data-page="workflow">🎬 استودیو</a>
+  <button class="af-theme" type="button" title="تغییر حالت روشن/تاریک" aria-label="تغییر تم">🌙</button>
+</div>
 </nav>
 
 <!-- ═══ نوار بالایی: وضعیت همیشه‌نمایان ═══ -->
@@ -46,7 +50,8 @@
 
   <!-- ═══ تنظیمات پروژه ═══ -->
   <section class="wscard" id="cfgCard">
-    <h2>⚙️ پروژه و نشست</h2>
+    <details id="cfgDetails" open>
+      <summary class="ws-summary">⚙️ پروژه، مدل و تنظیمات <span class="muted">برای تغییر بزنید</span></summary>
     <div class="ws-row">
       <label class="ws-lb" for="projSel">پروژه</label>
       <select id="projSel"></select>
@@ -62,6 +67,18 @@
       <select id="modelSel"></select>
       <select id="modelVariant" hidden></select>
     </div>
+    <div class="ws-row">
+      <label class="ws-lb" for="reasonSel" title="میزان تفکر مدل — متناسب با واقعیت مدل انتخابی">تفکر</label>
+      <select id="reasonSel">
+        <option value="auto">خودکار</option>
+        <option value="low">کم</option>
+        <option value="medium">متوسط</option>
+        <option value="high">زیاد</option>
+        <option value="maximum">حداکثر</option>
+      </select>
+      <span id="reasonBadge" class="wspill ver" title="سازگاری سطح تفکر با مدل">—</span>
+    </div>
+    <div id="reasonInfo" class="ws-note">سطح تفکر پیش از آغاز مأموریت روی نشست اعمال میشود.</div>
     <div id="modelInfo" class="ws-note">—</div>
     <div id="testResult" class="ws-note" hidden></div>
     <div class="ws-row">
@@ -70,6 +87,7 @@
       <button id="btnNew" class="btn small ghost">+ نشست</button>
       <button id="btnHistory" class="btn small ghost">تاریخچه</button>
     </div>
+    </details>
   </section>
 
   <!-- ═══ گفتگو ═══ -->
@@ -81,6 +99,16 @@
       <button type="submit" class="btn" id="btnSend">ارسال</button>
     </form>
     <div id="usage" class="ws-usage"></div>
+  </section>
+
+  <!-- ═══ مرکز تعامل زنده ═══ -->
+  <section class="wscard" id="interactCard">
+    <h2>🔔 مرکز تصمیم <span id="askCount" class="wspill st-idle">۰</span></h2>
+    <div class="ws-row">
+      <label class="ws-lb"><input type="checkbox" id="askScope" checked> فقط همین پروژه</label>
+      <button id="btnArchiveOld" class="btn small ghost" type="button">بایگانی درخواستهای قدیمی</button>
+    </div>
+    <div id="interactList" class="ws-interactions"><div class="af-empty">در حال حاضر تصمیمی از طرف شما لازم نیست.</div></div>
   </section>
 
   <!-- ═══ ابزارهای پروژه ═══ -->
@@ -174,6 +202,7 @@
 
 <footer>AI Factory <span class="af-version">—</span> · AI Workspace · فقط localhost</footer>
 
+<script src="design.js"></script>
 <script src="/panel.js"></script>
 <script src="/static/msgtime.js"></script>
 <script src="work.js"></script>

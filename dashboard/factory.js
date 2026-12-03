@@ -901,6 +901,51 @@ async function loadSettings() {
   } catch (e) { $("#setModel").textContent = "خطا: " + e.message; }
 }
 
+/* ---------------- Cloudflare (infrastructure settings only) ---------------- */
+async function loadCfStatus() {
+  const out = $("#cfStatus");
+  if (!out) return;
+  try {
+    const r = await api("/api/cloudflare/status");
+    msg("#cfStatus", r.configured
+      ? "متصل — Account " + (r.account_id_masked || "—") + " · مدل " + r.model
+      : "اعتبارنامهای ذخیره نشده است", r.configured ? "ok" : "");
+  } catch (e) { msg("#cfStatus", "خطا: " + e.message, "bad"); }
+}
+async function cfSave() {
+  const account_id = $("#cfAccount").value.trim();
+  const token = $("#cfToken").value;
+  if (!account_id || !token) { msg("#cfStatus", "Account ID و Token لازم است", "bad"); return; }
+  try {
+    await api("/api/cloudflare/credentials", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ account_id, token })
+    });
+    $("#cfToken").value = "";  // keep the secret out of the DOM after submit
+    msg("#cfStatus", "ذخیره شد", "ok");
+  } catch (e) { msg("#cfStatus", e.message, "bad"); }
+  await loadCfStatus();
+}
+async function cfDelete() {
+  try {
+    await api("/api/cloudflare/delete", { method: "POST" });
+    $("#cfAccount").value = ""; $("#cfToken").value = "";
+    msg("#cfStatus", "اعتبارنامه حذف شد", "ok");
+  } catch (e) { msg("#cfStatus", e.message, "bad"); }
+}
+async function cfTest() {
+  msg("#cfStatus", "آزمایش واقعی اتصال …", "");
+  try {
+    const r = await api("/api/cloudflare/test", { method: "POST" });
+    msg("#cfStatus", "✅ " + (r.note || "اتصال تأیید شد") + " — " + r.elapsed_ms + "ms", "ok");
+  } catch (e) { msg("#cfStatus", "❌ " + e.message, "bad"); }
+}
+if ($("#btnCfSave")) {
+  $("#btnCfSave").addEventListener("click", cfSave);
+  $("#btnCfDelete").addEventListener("click", cfDelete);
+  $("#btnCfTest").addEventListener("click", cfTest);
+}
+
 /* ---------------- refresh & init ---------------- */
 $("#btnRefresh").addEventListener("click", () => {
   loadProjects(); refreshProjectSelects(); loadSettings(); loadRuns();
@@ -915,6 +960,7 @@ $("#btnRefresh").addEventListener("click", () => {
     await loadProjects();
     await refreshProjectSelects();
     await loadSettings();
+    await loadCfStatus();
   } catch (e) {
     $("#projList").textContent = "خطا در راه‌اندازی: " + e.message;
   }
