@@ -743,6 +743,8 @@ class Handler(BaseHTTPRequestHandler):
             elif route == "/api/file/rename":
                 self._api_file_rename()
             # AF-03: موتور اندروید + Release Center
+            elif route == "/api/engine/build":
+                self._api_engine_build()
             elif route == "/api/factory/android/build":
                 self._api_android_build()
             elif route == "/api/smart-release/plan":
@@ -2129,6 +2131,26 @@ class Handler(BaseHTTPRequestHandler):
     def _api_engines_list(self) -> None:
         from core.engines import list_engines
         self._json({"ok": True, "engines": list_engines()})
+
+    def _api_engine_build(self) -> None:
+        from core.engines import build as engbuild
+        data = self._read_json()
+        if data is None:
+            self._error(400, "invalid JSON body")
+            return
+        project = str(data.get("project", "")).strip()
+        ptype = str(data.get("product_type", "")).strip()
+        if not _Name.match(project) or not ptype:
+            self._error(400, "پروژه یا نوع محصول نامعتبر")
+            return
+        report = engbuild.run(project, ptype, {
+            "replace": data.get("replace") is True,
+            "run": data.get("run", True) is not False})
+        if not report.get("ok"):
+            self._error(report.get("status_code", 502),
+                        str(report.get("error") or "engine-build-failed"))
+            return
+        self._json({"ok": True, **report})
 
     def _android_engine(self):
         from core.engines import get_engine
