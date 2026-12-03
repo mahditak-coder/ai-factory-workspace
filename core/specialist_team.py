@@ -145,6 +145,25 @@ def assign(project: str, step_id: str, goal: str,
         return task
 
 
+def assign_direct(project: str, role: str, goal: str) -> dict:
+    """QA-driven fix task: explicit specialist, no upstream DAG prerequisite."""
+    if specialists.get(role) is None:
+        raise KeyError("unknown-role:" + role)
+    with _LOCK:
+        data = _load(); state = _project_state(data, project)
+        tid = "sp-qafix-" + uuid.uuid4().hex[:8]
+        task = {"id": tid, "step": "qa-fix", "role": role, "project": project,
+                "goal": str(goal)[:2000], "inputs": {}, "handoff": {},
+                "status": opstatus.NOT_TESTED, "attempts": 0, "artifacts": [],
+                "error": "", "created": time.time(), "started": 0, "finished": 0,
+                "independent": False, "qa_driven": True}
+        state["tasks"][tid] = task
+        state["history"].append({"at": time.time(), "event": "assigned",
+                                 "task": tid, "role": role, "qa_driven": True})
+        _save(data)
+        return task
+
+
 def _default_executor(project: str, role: str, goal: str, inputs: dict) -> dict:
     prov = provider_status()
     if not prov["ok"]:

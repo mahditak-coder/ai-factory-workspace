@@ -580,6 +580,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._api_team_specialists()
             elif route == "/api/team/workflow":
                 self._api_team_workflow()
+            elif route == "/api/qa/status":
+                self._api_qa_status()
+            elif route == "/api/qa/evidence":
+                self._api_qa_evidence()
             # AF-03: موتور اندروید + Release Center
             elif route == "/api/engines":
                 self._api_engines_list()
@@ -771,6 +775,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._api_android_store_req_save()
             elif route == "/api/team/run":
                 self._api_team_run()
+            elif route == "/api/qa/run":
+                self._api_qa_run()
             elif route == "/api/cloudflare/credentials":
                 self._api_cloudflare_save()
             elif route == "/api/cloudflare/delete":
@@ -1156,6 +1162,51 @@ class Handler(BaseHTTPRequestHandler):
         from core import tasks as tasksmod
         tasksmod.finish_task(task["id"], {"ok": bool(result.get("ok"))})
         self._json({"ok": True, "task_id": task["id"], **result})
+
+    # ---- Central QA (real evidence, gate, bounded auto-fix) -------------
+    def _api_qa_status(self) -> None:
+        from core import qa_system
+        project = str(self._query().get("project") or "").strip()
+        if not _Name.match(project):
+            self._error(400, "پروژه نامعتبر")
+            return
+        self._json({"ok": True, **qa_system.status(project)})
+
+    def _api_qa_evidence(self) -> None:
+        from core import qa_system  # noqa: F401 - same store contract
+        q = self._query()
+        project = str(q.get("project") or "").strip()
+        name = str(q.get("name") or "").strip()
+        if not _Name.match(project) or not name or "/" in name or "\\" in name \
+                or not name.lower().endswith(".png"):
+            self._error(400, "bad evidence path")
+            return
+        base = PROJECT_ROOT / "WORKDIR" / "qa-evidence" / (project + "-preview")
+        p = (base / name).resolve()
+        if base.resolve() not in p.parents or not p.is_file():
+            self._error(404, "evidence-not-found")
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "image/png")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(p.stat().st_size))
+        self.end_headers()
+        self.wfile.write(p.read_bytes())
+
+    def _api_qa_run(self) -> None:
+        from core import qa_system
+        data = self._read_json()
+        if data is None:
+            self._error(400, "invalid JSON body")
+            return
+        project = str(data.get("project", "")).strip()
+        ptype = str(data.get("product_type", "")).strip()
+        if not _Name.match(project) or not ptype:
+            self._error(400, "پروژه یا نوع محصول نامعتبر")
+            return
+        report = qa_system.run_full(project, ptype, data,
+                                    data.get("auto_fix") is True)
+        self._json({"ok": True, **report})
 
     # ---- Specialist team (single collaboration workflow) ---------------
     def _api_team_specialists(self) -> None:
