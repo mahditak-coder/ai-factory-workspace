@@ -37,6 +37,7 @@
       <button data-t="android" class="tab">اندروید</button>
       <button data-t="deploy" class="tab">استقرار</button>
       <button data-t="settings" class="tab">تنظیمات</button>
+      <button data-t="team" class="tab">تیم متخصصان</button>
     </div>
   </details>
 </nav>
@@ -300,6 +301,30 @@
     </div>
     <div id="cfStatus" class="msg">—</div>
     <p class="muted">Token فقط در فایل 0600 سمت سرور نگهداری میشود و هرگز در مرورگر، لاگ یا پاسخ API بازگردانده نمیشود. از ترمینال: <code>bash scripts/cloudflare-setup</code></p>
+  </div>
+</section>
+
+<!-- ================= تیم متخصصان ================= -->
+<section class="tabcard" data-t="team" hidden>
+  <div class="card">
+    <h2>تیم متخصصان AI</h2>
+    <p class="muted">هر نقش دارای مسئولیت، قرارداد ورودی/خروجی و وضعیت واقعی اتصال است. تعریف نقش به معنای اجرای موفق نیست.</p>
+    <div class="ws-row">
+      <label for="teamProject">پروژه</label>
+      <select id="teamProject"></select>
+      <button id="teamRefresh" class="btn small ghost">تازهسازی</button>
+    </div>
+    <div id="teamProvider" class="placeholder">—</div>
+    <div id="teamList" class="placeholder">—</div>
+  </div>
+  <div class="card">
+    <h2>Workflow همکاری</h2>
+    <div class="ws-row">
+      <input id="teamGoal" type="text" maxlength="400" placeholder="هدف محصول (مثلاً بازی دوبعدی فارسی با سه مرحله)">
+      <button id="teamRun" class="btn small">اجرای واقعی Workflow</button>
+    </div>
+    <div id="teamFlow" class="placeholder">—</div>
+    <div id="teamResult" class="msg">—</div>
   </div>
 </section>
 

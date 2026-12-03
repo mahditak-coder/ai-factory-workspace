@@ -946,6 +946,51 @@ if ($("#btnCfSave")) {
   $("#btnCfTest").addEventListener("click", cfTest);
 }
 
+/* ---------------- specialist team ---------------- */
+async function loadTeam() {
+  try {
+    const d = await api("/api/team/specialists");
+    const p = d.provider || {};
+    $("#teamProvider").textContent = "Provider: " + (p.connection || "BLOCKED") +
+      " — مدلها: " + (p.models || []).length + " — " + (p.note || "");
+    $("#teamList").innerHTML = (d.specialists || []).map(function (s) {
+      return '<div class="kv"><strong>' + esc(s.title) + '</strong><span class="muted">' +
+        esc(s.id) + ' v' + esc(s.version) + ' · ' + esc(s.connection) + '</span></div>' +
+        '<div class="muted">' + esc(s.purpose) + '</div>';
+    }).join("");
+    $("#teamFlow").innerHTML = (d.workflow || []).map(function (w, i) {
+      return (i + 1) + ". " + esc(w.id) + " ← " + (w.deps || []).map(esc).join(", ");
+    }).join("<br>");
+  } catch (e) { $("#teamList").textContent = "خطا: " + e.message; }
+}
+async function runTeam() {
+  const project = $("#teamProject").value, goal = $("#teamGoal").value.trim();
+  if (!project || !goal) { msg("#teamResult", "پروژه و هدف لازم است", "bad"); return; }
+  msg("#teamResult", "در حال اجرای Workflow …", "");
+  try {
+    const r = await api("/api/team/run", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ project, goal })
+    });
+    msg("#teamResult", "تکمیل شد — " + (r.tasks || []).length + " وظیفه، " +
+      (r.cycles || 0) + " چرخه اصلاح", "ok");
+  } catch (e) { msg("#teamResult", e.message, "bad"); }
+  await loadTeamStatus();
+}
+async function loadTeamStatus() {
+  const project = $("#teamProject").value;
+  if (!project) return;
+  try {
+    const s = await api("/api/team/workflow?project=" + encodeURIComponent(project));
+    $("#teamResult").textContent = "وضعیت: " + ((s.release || {}).status || "—") +
+      " · وظایف: " + (s.tasks || []).length;
+  } catch (e) { /* handled by runTeam */ }
+}
+if ($("#teamRun")) {
+  $("#teamRun").addEventListener("click", runTeam);
+  $("#teamRefresh").addEventListener("click", function () { loadTeam(); loadTeamStatus(); });
+}
+
 /* ---------------- refresh & init ---------------- */
 $("#btnRefresh").addEventListener("click", () => {
   loadProjects(); refreshProjectSelects(); loadSettings(); loadRuns();
@@ -961,6 +1006,13 @@ $("#btnRefresh").addEventListener("click", () => {
     await refreshProjectSelects();
     await loadSettings();
     await loadCfStatus();
+    if ($("#teamProject")) {
+      $("#teamProject").innerHTML = (await api("/api/projects")).projects.map(function (p) {
+        return '<option value="' + esc(p.id) + '">' + esc(p.name) + '</option>';
+      }).join("");
+      await loadTeam();
+      await loadTeamStatus();
+    }
   } catch (e) {
     $("#projList").textContent = "خطا در راه‌اندازی: " + e.message;
   }
