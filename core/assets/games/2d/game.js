@@ -176,7 +176,7 @@
     }
     if (p.x >= L.goal) {
       if (this.level + 1 < LEVELS.length) { this.saveProgress(); this.loadLevel(this.level + 1); }
-      else { this.state = 'WIN'; this.showMenu('پیروزی!', 'همهٔ مراحل با ' + this.score + ' امتیاز کامل شد.'); this.saveProgress(); }
+      else { this.state = 'WON'; this.showMenu('پیروزی!', 'همهٔ مراحل با ' + this.score + ' امتیاز کامل شد.'); this.saveProgress(); }
     }
     this.camera = Math.max(0, Math.min(p.x - 220, 900 - 640));
     this.updateHud();
@@ -184,7 +184,7 @@
   };
   Game.prototype.hit = function () {
     this.lives -= 1; this.updateHud();
-    if (this.lives <= 0) { this.state = 'LOSE'; this.showMenu('باخت', 'جانها تمام شد؛ دوباره تلاش کنید.'); }
+    if (this.lives <= 0) { this.state = 'LOST'; this.showMenu('باخت', 'جانها تمام شد؛ دوباره تلاش کنید.'); }
     else { this.player.x = 40; this.player.y = 240; this.player.vy = 0; }
   };
   Game.prototype.updateHud = function () {
@@ -227,6 +227,7 @@
     var lvl0 = this.level;
     this.restart();
     checks.menu_start = this.state === 'PLAYING' && this.level === 0;
+    checks.overlay_hidden = getComputedStyle(document.getElementById('menu')).display === 'none';
     var x0 = this.player.x;
     this.setInput('right', true); this.update(0.016); this.setInput('right', false);
     checks.input_move = this.player.x > x0;
@@ -242,12 +243,12 @@
     this.player.x = this.current.goal; this.update(0.016);
     checks.level3 = this.level === 2 && this.state === 'PLAYING';
     this.player.x = this.current.goal; this.update(0.016);
-    checks.win = this.state === 'WIN';
+    checks.win = this.state === 'WON';
     checks.levels = LEVELS.length === 3;
     this.restart(); this.lives = 1;
     this.player.x = this.current.enemies[0].x; this.player.y = this.current.enemies[0].y;
     this.update(0.016);
-    checks.lose = this.state === 'LOSE';
+    checks.lose = this.state === 'LOST';
     checks.save = this.saveProgress() && !!localStorage.getItem(KEY);
     checks.restart = this.restart() === 'PLAYING' && this.level === 0;
     checks.pause = this.pause() === 'PAUSED' && this.pause() === 'PLAYING';

@@ -35,13 +35,23 @@ main{max-width:42rem;margin:2rem auto;padding:1rem}button{padding:.6rem 1rem;cur
 img{display:block;margin:1rem 0}@media(max-width:560px){main{margin:.5rem;padding:.7rem}
 h1{font-size:1.3rem}nav a{font-size:.9rem}}"""
 
-JS = """document.addEventListener('DOMContentLoaded', function () {
-  var b = document.getElementById('btn');
-  if (b) b.addEventListener('click', function () {
-    var g = document.getElementById('greeting');
-    if (g) g.textContent = 'تعامل JavaScript واقعی ✓';
-  });
-});"""
+JS = """(function () {
+  var done = false;
+  function init() {
+    if (done) return;
+    var b = document.getElementById('btn');
+    if (!b) return;
+    done = true;
+    b.addEventListener('click', function () {
+      var g = document.getElementById('greeting');
+      if (g) g.textContent = 'تعامل JavaScript واقعی ✓';
+    });
+  }
+  if (document.readyState === 'loading')
+    document.addEventListener('DOMContentLoaded', init);
+  else init();
+  window.addEventListener('load', init);   // late WebView load events never lose the handler
+})();"""
 
 SVG = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img">'
        '<title>mark</title><circle cx="32" cy="32" r="28" fill="#2563eb"/>'

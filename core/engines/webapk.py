@@ -223,10 +223,28 @@ class WebApkEngine:
             if common.tool("adb") else {"ok": False, "stdout": ""}
         lines = [l for l in (devices.get("stdout") or "").splitlines()
                  if l.strip() and not l.startswith("*") and not l.startswith("List")]
-        checks["device_attached"] = bool(lines)
-        status = "PASS" if checks.get("device_attached") else "NOT TESTED"
-        log("runtime", "device runtime " + status, "ok" if checks.get("device_attached") else "not-tested")
+        connected = bool(lines)
+        checks["device_attached"] = connected
+        package = str((opts.get("report") or {}).get("package") or "")
+        installed = False
+        if connected and package:
+            pm = common.run([common.tool("adb"), "shell", "pm", "path", package],
+                            timeout=30)
+            installed = pm["ok"] and package in (pm.get("stdout") or "")
+        # A connected device alone proves NOTHING about install/page/JS/input.
+        # These become PASS only with separate, observed evidence.
+        statuses = {
+            "DEVICE_CONNECTED": "PASS" if connected else "NOT TESTED",
+            "APK_INSTALLED": "PASS" if installed else "NOT TESTED",
+            "ACTIVITY_LAUNCHED": "NOT TESTED",
+            "WEBVIEW_PAGE_LOADED": "NOT TESTED",
+            "JS_EXECUTED": "NOT TESTED",
+            "INTERACTION_VERIFIED": "NOT TESTED",
+        }
+        overall = "PASS" if all(v == "PASS" for v in statuses.values()) \
+            else "NOT TESTED"
+        log("runtime", "device runtime " + overall, "ok" if overall == "PASS" else "not-tested")
         return {"ok": all(v for k, v in checks.items()
                           if k not in ("device_attached",)),
-                "status": status, "checks": checks,
-                "reason": "" if lines else "no-adb-device-connected"}
+                "status": overall, "checks": checks, "statuses": statuses,
+                "reason": "" if connected else "no-adb-device-connected"}

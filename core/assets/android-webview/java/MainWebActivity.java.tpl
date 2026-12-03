@@ -2,6 +2,7 @@ package __PACKAGE__;
 
 import android.app.Activity;
 import android.os.Bundle;
+import android.util.Log;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -13,12 +14,15 @@ import android.widget.TextView;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
+import java.util.HashMap;
 
 /** Offline WebView host for Factory-generated Web / 2D / 3D products. */
 public class MainWebActivity extends Activity {
     private static final String ORIGIN = "https://app.local/";
+    private static final String TAG = "AIFactoryWebView";
     private WebView web;
     private TextView error;
+    private final StringBuilder diagnostics = new StringBuilder();
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -59,7 +63,12 @@ public class MainWebActivity extends Activity {
                     InputStream in = MainWebActivity.this.getAssets().open(path);
                     return new WebResourceResponse(mime(path), "UTF-8", in);
                 } catch (Exception e) {
-                    return null;
+                    // Never hand a missing LOCAL asset to the network. A real
+                    // 404 keeps the app offline and keeps the page error-free.
+                    recordDiagnostic("missing-local-asset: " + path);
+                    return new WebResourceResponse("text/plain", "UTF-8", 404,
+                        "Not Found", new HashMap<String, String>(),
+                        new ByteArrayInputStream("missing-local-asset".getBytes()));
                 }
             }
 
@@ -70,10 +79,37 @@ public class MainWebActivity extends Activity {
 
             @Override
             public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
-                showError(String.valueOf(e.getDescription()));
+                String url = String.valueOf(r.getUrl());
+                if (r.isForMainFrame() && url.startsWith(ORIGIN)) {
+                    showError(String.valueOf(e.getDescription()));
+                } else {
+                    recordDiagnostic("subresource-error: " + localPath(url) + " : "
+                        + e.getDescription());
+                }
+            }
+
+            @Override
+            public void onReceivedHttpError(WebView v, WebResourceRequest r,
+                                            WebResourceResponse response) {
+                if (r.isForMainFrame()) {
+                    showError("HTTP " + response.getStatusCode());
+                } else {
+                    recordDiagnostic("subresource-http-" + response.getStatusCode()
+                        + ": " + localPath(String.valueOf(r.getUrl())));
+                }
             }
         });
         web.loadUrl(ORIGIN + "index.html");
+    }
+
+    private static String localPath(String url) {
+        return url.startsWith(ORIGIN) ? url.substring(ORIGIN.length()) : "external";
+    }
+
+    private void recordDiagnostic(String message) {
+        if (diagnostics.length() > 4000) diagnostics.setLength(0);
+        diagnostics.append(message).append('\n');
+        Log.w(TAG, message);   // no credential, no full URL, no page content
     }
 
     private void showError(String message) {
