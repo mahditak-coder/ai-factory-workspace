@@ -70,7 +70,7 @@ AI = [
     stage("s07-release", "release-engineer", "Release Engineer", ("s05-qa", "s06-sec"), "build"),
 ]
 
-_DAGS = {"game": GAME, "webapp": WEB, "webpage": WEB, "shop": WEB,
+_DAGS = {"game": GAME, "game2d": GAME, "game3d": GAME, "webapp": WEB, "webpage": WEB, "shop": WEB,
          "dashboard": WEB, "saas": WEB, "webtool": WEB, "pwa": WEB,
          "android": ANDROID, "ai-tool": AI, "api": WEB, "fullstack": WEB}
 

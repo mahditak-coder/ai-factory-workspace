@@ -147,6 +147,24 @@ PROJECT_TYPE_SPECS = {
     },
     # AF-03: موتور اندروید — ساخت با core/engines/android.py (چیدمان minimal)
     # قرار دادِ این نوع، هم برای تولید توسط مدل و هم اعتبارسنجی موتور است.
+    'game2d': {
+        "engine_label": 'بازی دوبعدی وب — Canvas',
+        "panel_label": 'بازی دوبعدی وب — Canvas',
+        "contract": '\nالزامات بازی دوبعدی: game-project.json با حداقل ۳ مرحله، رندر Canvas2D، ورودی کیبورد/لمس، برخورد، ذخیره پیشرفت، منوی شروع و برد/باخت.',
+        "scaffold": False,
+    },
+    'game3d': {
+        "engine_label": 'بازی سهبعدی وب — Three.js/WebGL',
+        "panel_label": 'بازی سهبعدی وب — Three.js/WebGL',
+        "contract": '\nالزامات بازی سهبعدی: game-project.json، سه.modules محلی Three.js، مدل GLB محلی، دوربین Perspective قابل کنترل، نور و انیمیشن؛ بدون CDN.',
+        "scaffold": False,
+    },
+    'python': {
+        "engine_label": 'ابزار Python — CLI',
+        "panel_label": 'ابزار Python — CLI',
+        "contract": '\nالزامات ابزار Python: tool.py با ورودی JSON، خروجی واقعی، تست unittest و SHA256 خروجی.',
+        "scaffold": False,
+    },
     'android': {
         "engine_label": 'اپلیکیشن اندروید (APK/AAB)',
         "panel_label": 'اپلیکیشن اندروید (APK/AAB)',
