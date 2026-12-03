@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# Cloudflare Workers AI — interactive, secret-safe connection setup (Termux).
+#
+# Usage: bash scripts/cloudflare-setup [status|setup|change|test|delete]
+#   setup (default)  ask Account ID + hidden API Token, save, then test once
+#   change           replace the stored credentials (same safe prompts)
+#   test             run the REAL read-only Cloudflare connection test
+#   status           show connection state WITHOUT ever printing the token
+#   delete           remove the stored credentials
+#
+# Security: the token is read with `read -s`, is NEVER placed in an argument,
+# environment variable, log or source file, is piped to the backend over stdin
+# only, and is unset on exit.  Set -x is never enabled.
+set -u
+cd "$(dirname "$0")/.." || exit 1
+
+ACTION="${1:-setup}"
+if [ "$#" -gt 1 ]; then
+  echo "استفاده: bash scripts/cloudflare-setup [status|setup|change|test|delete]" >&2
+  exit 2
+fi
+case "$ACTION" in
+  status|setup|change|test|delete) ;;
+  *) echo "دستور نامعتبر: $ACTION" >&2; exit 2 ;;
+esac
+
+ACCOUNT=""
+TOKEN=""
+cleanup() { unset TOKEN ACCOUNT; }
+trap cleanup EXIT INT TERM
+
+py() { python3 -c "$1"; }
+
+case "$ACTION" in
+  status)
+    py 'from core import cloudflare; s=cloudflare.status();
+print("وضعیت:", "متصل" if s["configured"] else "تنظیم نشده");
+print("Account:", s["account_id_masked"] or "—");
+print("فایل:", s["file_mode"] or "—", "| خارج از پروژهها:", s["outside_projects"], "| Git-ignored:", s["git_ignored"]);
+print("مدل:", s["model"])'
+    exit $?
+    ;;
+  delete)
+    py 'from core import cloudflare; s=cloudflare.clear();
+print("اعتبارنامه حذف شد." if not s["configured"] else "حذف ناموفق بود")'
+    exit $?
+    ;;
+  test)
+    py '
+import sys
+from core import cloudflare
+try:
+    r = cloudflare.test_connection()
+except cloudflare.CloudflareError as e:
+    print("❌ اتصال ناموفق:", e.reason, file=sys.stderr)
+    if e.message: print("   جزئیات:", e.message, file=sys.stderr)
+    sys.exit(1)
+print("✅ اتصال واقعی تأیید شد —", r["elapsed_ms"], "ms —", r["note"])
+'
+    exit $?
+    ;;
+esac
+
+# setup / change — interactive hidden input.
+printf 'Account ID (32 hex): '
+IFS= read -r ACCOUNT
+printf 'API Token (hidden): '
+IFS= read -rs TOKEN
+printf '\n'
+
+# Credentials travel on stdin only; nothing is placed in argv or the environment.
+printf '%s\n%s\n' "$ACCOUNT" "$TOKEN" | py '
+import sys
+from core import cloudflare
+aid = sys.stdin.readline().rstrip("\n")
+tok = sys.stdin.readline().rstrip("\n")
+try:
+    s = cloudflare.save(aid, tok)
+except cloudflare.CloudflareError as e:
+    print("❌ ذخیره ناموفق:", e.reason, file=sys.stderr)
+    if e.message: print("   جزئیات:", e.message, file=sys.stderr)
+    sys.exit(1)
+print("✅ ذخیره شد — Account:", s["account_id_masked"], "| فایل:", s["file_mode"])
+'
+rc=$?
+if [ "$rc" -ne 0 ]; then
+  unset TOKEN ACCOUNT
+  exit "$rc"
+fi
+unset TOKEN ACCOUNT
+
+# One REAL connection test after saving; precise reason on failure.
+exec bash "$0" test
