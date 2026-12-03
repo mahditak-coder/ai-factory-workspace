@@ -1,0 +1,13 @@
+{
+  "schema": "af-game-project-1.0",
+  "project_type": "game3d",
+  "scenes": [{"id": "main", "camera": "perspective", "lights": ["ambient", "directional"], "shadows": true}],
+  "levels": [{"id": "level-1", "scene": "main", "goal": "collect-and-orbit"}],
+  "entities": [{"id": "floor"}, {"id": "monolith"}, {"id": "orb"}, {"id": "glb-box"}],
+  "components": ["transform", "mesh", "material", "animation", "collision"],
+  "assets": ["vendor/three/three.module.js", "vendor/three/three.core.js", "vendor/three/GLTFLoader.js", "vendor/three/utils/BufferGeometryUtils.js", "assets/models/box.glb"],
+  "input": ["pointer", "keyboard", "wheel"],
+  "audio": "optional",
+  "camera": {"type": "perspective", "controls": "orbit"},
+  "physics": {"collision": "sphere-box"}
+}

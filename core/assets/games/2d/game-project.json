@@ -1,0 +1,17 @@
+{
+  "schema": "af-game-project-1.0",
+  "project_type": "game2d",
+  "scenes": [{"id": "main", "renderer": "canvas2d", "camera": "follow-x"}],
+  "levels": [
+    {"id": "level-1", "name": "جنگل", "goal": "reach-gate"},
+    {"id": "level-2", "name": "غار", "goal": "reach-gate"},
+    {"id": "level-3", "name": "قلعه", "goal": "reach-gate"}
+  ],
+  "entities": ["player", "coin", "enemy", "platform", "goal"],
+  "components": ["transform", "render", "collision", "animation", "input"],
+  "assets": ["assets/coin.svg", "assets/jump.wav"],
+  "input": ["keyboard", "touch", "pointer"],
+  "audio": "webaudio",
+  "camera": {"type": "follow-x"},
+  "physics": {"collision": "aabb", "gravity": 900}
+}

@@ -16,7 +16,7 @@ from core.engines.registry import (  # noqa: F401
     get_engine, list_engines, select_engine, resolve_type, ENGINE_REGISTRY)
 
 # موتورهای حمل‌شده — افزودن موتور جدید = یک خط در این فهرست (افزونه‌پذیر)
-_ENGINE_MODULES = ("android", "web", "api", "python_engine")
+_ENGINE_MODULES = ("android", "web", "api", "python_engine", "game2d", "game3d")
 
 for _m in _ENGINE_MODULES:
     __import__(f"core.engines.{_m}")

@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import os
 import shutil
+import shutil
 import subprocess
 import time
 import uuid
@@ -103,3 +104,21 @@ def run(argv: list[str], cwd: Path | None = None, timeout: float = 60.0,
 
 def tool(name: str) -> str:
     return shutil.which(name) or ""
+
+
+def copy_tree(project: str, source: Path, replace: bool = False) -> dict:
+    """Copy a bundled template into ONE project, never overwriting user files."""
+    if not source.is_dir():
+        raise FileNotFoundError("template-missing: " + str(source))
+    out = {}
+    for f in sorted(source.rglob("*")):
+        if not f.is_file():
+            continue
+        rel = f.relative_to(source).as_posix()
+        target = paths.project_path(project, rel)
+        if target.exists() and not replace:
+            raise FileExistsError("existing-product-file-not-replaced: " + rel)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(f, target)
+        out[rel] = artifact(target, rel)
+    return out
