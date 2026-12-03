@@ -1,0 +1,146 @@
+{
+ "status": "partial",
+ "project": "teacher-android",
+ "display_name": "معلم من",
+ "project_root": "/data/data/com.termux/files/home/AI-Factory/projects/teacher-android",
+ "project_type": "android",
+ "type_evidence": [
+  "AndroidManifest.xml/java",
+  "meta.json.type=android-app"
+ ],
+ "version_before": null,
+ "version": "1.1.0",
+ "build": {
+  "status": "ok",
+  "method": "core.engines.android.AndroidEngine.build(sign=True)",
+  "kind": "apk",
+  "output_dir": "/data/data/com.termux/files/home/AI-Factory/exports/android-builds/teacher-android/1.1.0-vc10100",
+  "duration_s": 9.4,
+  "version_code": 10100,
+  "package": "ir.moallem.app"
+ },
+ "tests": {
+  "status": "ok",
+  "method": "ENGINE verify_artifacts (badging + classes.dex + apksigner)",
+  "badging": {
+   "package": "ir.moallem.app",
+   "version_code": 10100,
+   "version_name": "1.1.0",
+   "target_sdk": 35
+  },
+  "note": "کامپایل واقعی + badging + classes.dex + apksigner"
+ },
+ "signature": {
+  "status": "ok",
+  "sign_verified": true,
+  "note": "امضا با کلید اختصاصی همان محصول — هویت/پکیج تغییر نکرد"
+ },
+ "artifact": {
+  "source_path": "/data/data/com.termux/files/home/AI-Factory/exports/android-builds/teacher-android/1.1.0-vc10100/app-release.apk",
+  "path": "/data/data/com.termux/files/home/storage/downloads/teacher-android-1.1.0.apk",
+  "name": "teacher-android-1.1.0.apk",
+  "size_bytes": 107384,
+  "sha256": "a4bf9e67b80358d2d229ea102ee10191d2a799fcb8f707ad50620fc1b956f9f2",
+  "kind": "apk"
+ },
+ "downloads": {
+  "status": "ok",
+  "path": "/data/data/com.termux/files/home/storage/downloads/teacher-android-1.1.0.apk",
+  "name": "teacher-android-1.1.0.apk",
+  "sha256": "a4bf9e67b80358d2d229ea102ee10191d2a799fcb8f707ad50620fc1b956f9f2",
+  "size_bytes": 107384,
+  "reused": false,
+  "overwrite_protected": false,
+  "note": "فایل با هش تأییدشده ذخیره شد"
+ },
+ "git": {
+  "status": "failed",
+  "committed": false,
+  "commit_count": 0,
+  "files_committed": 0,
+  "head_local": null,
+  "head_before": null,
+  "note": "انتشار ناامن متوقف شد",
+  "blocked_files": []
+ },
+ "github": {
+  "status": "failed",
+  "remote": {
+   "raw_present": false,
+   "host": "",
+   "repo": "",
+   "url": ""
+  },
+  "visibility": null,
+  "remote_head": null,
+  "online_match": null,
+  "note": "انتشار ناامن متوقف شد"
+ },
+ "risks": [],
+ "steps": [
+  {
+   "step": "security-gate",
+   "ok": true,
+   "detail": "77 فایل اسکن شد"
+  },
+  {
+   "step": "build",
+   "ok": true,
+   "detail": "apk v1.1.0 (vc=10100)"
+  },
+  {
+   "step": "test-artifact",
+   "ok": true,
+   "detail": "badging + classes.dex + apksigner"
+  },
+  {
+   "step": "sign",
+   "ok": true,
+   "detail": "sign_verified=True"
+  },
+  {
+   "step": "validate",
+   "ok": true,
+   "detail": "zip_integrity، android_manifest، classes_dex، signature"
+  },
+  {
+   "step": "deliver",
+   "ok": true,
+   "detail": "فایل با هش تأییدشده ذخیره شد"
+  },
+  {
+   "step": "git-commit",
+   "ok": false,
+   "detail": "0 ثبت"
+  },
+  {
+   "step": "github-push",
+   "ok": false,
+   "detail": "انتشار ناامن متوقف شد"
+  }
+ ],
+ "started": "2026-11-18T11:32:25",
+ "generator": "AI Factory Smart Release (AF-24)",
+ "artifact_validation": {
+  "ok": true,
+  "checks": {
+   "zip_integrity": true,
+   "android_manifest": true,
+   "classes_dex": true,
+   "signature": true
+  },
+  "problems": [],
+  "sha256": "a4bf9e67b80358d2d229ea102ee10191d2a799fcb8f707ad50620fc1b956f9f2",
+  "size_bytes": 107384
+ },
+ "note": "فایل سالم محلی تحویل شد ولی همگامسازی GitHub: ناموفق — انتشار ناامن متوقف شد",
+ "finished": "2026-11-18T11:32:36",
+ "status_label": "ناقص",
+ "test_status_label": "موفق",
+ "git_status_label": "ناموفق",
+ "github_status_label": "ناموفق",
+ "signature_status_label": "موفق",
+ "summary_fa": "پروژه: teacher-android (android) | نسخه: 1.1.0 | وضعیت: ناقص\nخروجی: /data/data/com.termux/files/home/storage/downloads/teacher-android-1.1.0.apk\nهش SHA256: a4bf9e67b80358d2d229ea102ee10191d2a799fcb8f707ad50620fc1b956f9f2 | حجم: 107384 بایت\nساخت: موفق | آزمون: موفق | امضا: موفق\nGit: ناموفق (0 ثبت) | GitHub: ناموفق | تطابق آنلاین: خیر/تأییدنشده",
+ "reused_record": false,
+ "report_file": "/data/data/com.termux/files/home/AI-Factory/data/smart_releases.json"
+}

@@ -1,0 +1,85 @@
+{
+ "generated": "2026-11-18T13:30:40",
+ "summary": {
+  "total": 12,
+  "passed": 12,
+  "failed": 0
+ },
+ "created_github_repos": [
+  "af-autonomous-995998"
+ ],
+ "results": [
+  {
+   "name": "1 پروژه بدون Git → پیشنهاد → مخزن محلی",
+   "passed": true,
+   "real": true,
+   "detail": "پیشنهاد بدون تغییر → مخزن محلی + .gitignore + commit"
+  },
+  {
+   "name": "2 مخزن محلی بدون Remote",
+   "passed": true,
+   "real": false,
+   "detail": "مخزن محلی بدون remote شناسایی و متصل شد (gh شبیهسازی)"
+  },
+  {
+   "name": "3 Remote معتبر",
+   "passed": true,
+   "real": true,
+   "detail": "remote معتبر تشخیص و بدون ایجاد مجدد استفاده شد"
+  },
+  {
+   "name": "4 مخزن عمومی + کتاب → توقف",
+   "passed": true,
+   "real": false,
+   "detail": "مخزن عمومی + کتاب → ارسال متوقف"
+  },
+  {
+   "name": "5 مخزن خصوصی → مجاز",
+   "passed": true,
+   "real": false,
+   "detail": "مخزن خصوصی → مجاز (با همان فایل)"
+  },
+  {
+   "name": "6 بدون ورود GitHub",
+   "passed": true,
+   "real": false,
+   "detail": "بدون ورود → توقف با راهنمایی، بدون فراخوانی gh"
+  },
+  {
+   "name": "7 ایجاد واقعی مخزن خصوصی +push+تأیید",
+   "passed": true,
+   "real": true,
+   "detail": "مخزن خصوصی واقعی ساخته/متصل/ارسال و head تأیید شد: af-autonomous-995998"
+  },
+  {
+   "name": "8 تعارض محلی/آنلاین",
+   "passed": true,
+   "real": true,
+   "detail": "تعارض تشخیص وpush متوقف (بدون force)"
+  },
+  {
+   "name": "9 اجرای دوباره بدون commit تکراری",
+   "passed": true,
+   "real": true,
+   "detail": "اجرای دوباره: ثبت تکراری نشد"
+  },
+  {
+   "name": "10 جلوگیری از فایل محرمانه",
+   "passed": true,
+   "real": true,
+   "detail": "فهرست امن فقط منبع — محرمانه/کتاب خارج"
+  },
+  {
+   "name": "11 جداسازی دو پروژه مستقل",
+   "passed": true,
+   "real": true,
+   "detail": "هر پروژه مخزن مستقل؛ فایل پروژهٔ دیگر وارد نشد"
+  },
+  {
+   "name": "12 تشخیص پروژه فعال +token تکبار",
+   "passed": true,
+   "real": false,
+   "detail": "نشست→پروژه، ریشه رد،token تکبار و پروژهمحور"
+  }
+ ]
+}

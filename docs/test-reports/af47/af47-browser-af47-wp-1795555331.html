@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AF47 Product List — نمایش لیست محصولات ووکامرس</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Tahoma, Arial, sans-serif;
+      background: #f4f6f8;
+      color: #1d2327;
+      line-height: 1.8;
+      direction: rtl;
+      text-align: right;
+    }
+    header {
+      background: #2271b1;
+      color: #fff;
+      padding: 32px 20px;
+      text-align: center;
+    }
+    header h1 { margin: 0 0 8px; font-size: 28px; }
+    header p { margin: 0; opacity: 0.92; }
+    main {
+      max-width: 980px;
+      margin: 28px auto;
+      padding: 0 16px 48px;
+    }
+    section {
+      background: #fff;
+      border: 1px solid #dcdcde;
+      border-radius: 6px;
+      padding: 20px 24px;
+      margin-bottom: 20px;
+    }
+    h2 { margin-top: 0; font-size: 20px; color: #135e96; }
+    code {
+      display: inline-block;
+      direction: ltr;
+      text-align: left;
+      background: #f6f7f7;
+      border: 1px solid #dcdcde;
+      padding: 4px 8px;
+      border-radius: 3px;
+      font-family: Consolas, monospace;
+    }
+    ul { padding-right: 20px; }
+    .demo-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+      margin-top: 16px;
+    }
+    .demo-card {
+      position: relative;
+      border: 1px solid #dcdcde;
+      border-radius: 4px;
+      padding: 14px;
+      background: #fbfbfc;
+    }
+    .demo-card h3 { margin: 0 0 6px; font-size: 16px; }
+    .demo-price { color: #2271b1; font-weight: bold; }
+    .demo-badge {
+      position: absolute;
+      top: 8px;
+      left: 8px;
+      background: #d63638;
+      color: #fff;
+      font-size: 12px;
+      padding: 2px 8px;
+      border-radius: 3px;
+    }
+    .note { border-right: 4px solid #dba617; background: #fff8e5; padding: 10px 14px; }
+    footer { text-align: center; padding: 20px; color: #646970; font-size: 13px; }
+    @media (max-width: 700px) {
+      .demo-grid { grid-template-columns: minmax(0, 1fr); }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>AF47 Product List</h1>
+    <p>افزونه استاندارد WordPress و سازگار با WooCommerce برای نمایش و مدیریت لیست محصولات</p>
+  </header>
+
+  <main>
+    <section>
+      <h2>نمونه خروجی لیست محصولات</h2>
+      <p>این نمونه تنها برای نمایش شکل رابط کاربری است و داده آن ثابت میباشد. خروجی واقعی از محصولات WooCommerce خوانده میشود.</p>
+      <div class="demo-grid">
+        <article class="demo-card">
+          <span class="demo-badge">ویژه</span>
+          <h3>محصول نمونه اول</h3>
+          <span class="demo-price" dir="ltr">1,250,000 IRR</span>
+        </article>
+        <article class="demo-card">
+          <h3>محصول نمونه دوم</h3>
+          <span class="demo-price" dir="ltr">890,000 IRR</span>
+        </article>
+        <article class="demo-card">
+          <h3>محصول نمونه سوم</h3>
+          <span class="demo-price" dir="ltr">2,100,000 IRR</span>
+        </article>
+      </div>
+    </section>
+
+    <section>
+      <h2>کوتاه کد</h2>
+      <p>برای نمایش لیست در صفحه یا نوشته از کد زیر استفاده کنید:</p>
+      <code>[af47_products per_page="8" columns="4"]</code>
+      <p>برای نمایش فقط محصولات علامتخورده:</p>
+      <code>[af47_products only_selected="yes" orderby="price" order="ASC"]</code>
+    </section>
+
+    <section>
+      <h2>نصب و تنظیمات</h2>
+      <ul>
+        <li>پوشه <code>af47-product-list</code> را در <code>wp-content/plugins</code> کپی کنید.</li>
+        <li>افزونه و WooCommerce را فعال کنید.</li>
+        <li>به <strong>تنظیمات &gt; لیست محصولات AF47</strong> بروید و تنظیمات را ذخیره کنید.</li>
+        <li>در صفحه ویرایش هر محصول، گزینه <strong>نمایش در لیست AF47</strong> را علامت بزنید.</li>
+      </ul>
+    </section>
+
+    <section class="note">
+      <h2>وضعیت آزمایش</h2>
+      <p>تمام فایلهای PHP با دستور <code>php -l</code> بررسی شدهاند. اجرای واقعی در یک سایت وردپرس در محیط فعلی آزمایش نشده است و سازگاری اجرایی ادعا نمیشود.</p>
+    </section>
+  </main>
+
+  <footer>AI Factory — پروژه af47-wp-1795555331</footer>
+
+
+</body></html>

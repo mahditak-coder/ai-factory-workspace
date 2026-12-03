@@ -1,6 +1,6 @@
 {
- "generated": "2026-11-23T08:14:03",
- "isolation_root": "/data/data/com.termux/files/usr/tmp/opencode/af26-core-_e59m_nr",
+ "generated": "2026-11-27T04:40:04",
+ "isolation_root": "/data/data/com.termux/files/usr/tmp/opencode/af26-core-2a7_nz2e",
  "status_model": [
   "PASS",
   "FAIL",
@@ -12,16 +12,16 @@
  "summary": {
   "status": "PASS",
   "passed": true,
-  "total": 38,
+  "total": 228,
   "counts": {
-   "PASS": 38,
+   "PASS": 228,
    "FAIL": 0,
    "SKIP": 0,
    "NOT TESTED": 0,
    "BLOCKED": 0
   },
-  "required": 38,
-  "duration_s": 2.003
+  "required": 228,
+  "duration_s": 39.754
  },
  "results": [
   {
@@ -30,7 +30,7 @@
    "detail": "real unittest execution",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:02"
+   "at": "2026-11-27T04:39:25"
   },
   {
    "status": "PASS",
@@ -38,7 +38,7 @@
    "detail": "real unittest execution",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:02"
+   "at": "2026-11-27T04:39:28"
   },
   {
    "status": "PASS",
@@ -46,7 +46,7 @@
    "detail": "real unittest execution",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:02"
+   "at": "2026-11-27T04:39:28"
   },
   {
    "status": "PASS",
@@ -54,7 +54,7 @@
    "detail": "real unittest execution",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:02"
+   "at": "2026-11-27T04:39:28"
   },
   {
    "status": "PASS",
@@ -62,7 +62,7 @@
    "detail": "real unittest execution",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:02"
+   "at": "2026-11-27T04:39:28"
   },
   {
    "status": "PASS",
@@ -70,7 +70,7 @@
    "detail": "real unittest execution",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:02"
+   "at": "2026-11-27T04:39:29"
   },
   {
    "status": "PASS",
@@ -78,7 +78,1175 @@
    "detail": "real unittest execution",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:02"
+   "at": "2026-11-27T04:39:29"
+  },
+  {
+   "status": "PASS",
+   "name": "test_empty_test_result_is_never_success (core.tests.test_af29_perception.ActionGateTest.test_empty_test_result_is_never_success)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:29"
+  },
+  {
+   "status": "PASS",
+   "name": "test_git_push_requires_real_remote_proof_and_scope (core.tests.test_af29_perception.ActionGateTest.test_git_push_requires_real_remote_proof_and_scope)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:29"
+  },
+  {
+   "status": "PASS",
+   "name": "test_real_factory_no_coverage_returns_ok_false (core.tests.test_af29_perception.ActionGateTest.test_real_factory_no_coverage_returns_ok_false)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:29"
+  },
+  {
+   "status": "PASS",
+   "name": "test_smart_release_does_not_call_git_when_preconditions_fail (core.tests.test_af29_perception.ActionGateTest.test_smart_release_does_not_call_git_when_preconditions_fail)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:31"
+  },
+  {
+   "status": "PASS",
+   "name": "test_clean_env_drops_live_secret_names (core.tests.test_af29_perception.BoundaryTest.test_clean_env_drops_live_secret_names)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:31"
+  },
+  {
+   "status": "PASS",
+   "name": "test_headless_permission_allows_only_in_project_edits (core.tests.test_af29_perception.BoundaryTest.test_headless_permission_allows_only_in_project_edits)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:31"
+  },
+  {
+   "status": "PASS",
+   "name": "test_project_policy_is_created_once_and_never_overwritten (core.tests.test_af29_perception.BoundaryTest.test_project_policy_is_created_once_and_never_overwritten)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:31"
+  },
+  {
+   "status": "PASS",
+   "name": "test_real_git_status_from_fixture_repo (core.tests.test_af29_perception.SnapshotTest.test_real_git_status_from_fixture_repo)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:31"
+  },
+  {
+   "status": "PASS",
+   "name": "test_real_snapshot_excludes_secrets_and_bulky_paths (core.tests.test_af29_perception.SnapshotTest.test_real_snapshot_excludes_secrets_and_bulky_paths)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:32"
+  },
+  {
+   "status": "PASS",
+   "name": "test_observed_failure_reaches_next_decision_prompt (core.tests.test_af29_perception.ToolEventTest.test_observed_failure_reaches_next_decision_prompt)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:32"
+  },
+  {
+   "status": "PASS",
+   "name": "test_permission_decision_stores_request_details (core.tests.test_af29_perception.ToolEventTest.test_permission_decision_stores_request_details)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:32"
+  },
+  {
+   "status": "PASS",
+   "name": "test_permission_event_keeps_full_request (core.tests.test_af29_perception.ToolEventTest.test_permission_event_keeps_full_request)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:32"
+  },
+  {
+   "status": "PASS",
+   "name": "test_success_failure_and_missing_result_are_distinguished (core.tests.test_af29_perception.ToolEventTest.test_success_failure_and_missing_result_are_distinguished)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:32"
+  },
+  {
+   "status": "PASS",
+   "name": "test_success_requires_evidence_failure_changes_strategy_loops_stop (core.tests.test_af31_intelligence.LoopTest.test_success_requires_evidence_failure_changes_strategy_loops_stop)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:32"
+  },
+  {
+   "status": "PASS",
+   "name": "test_persistence_isolation_and_relevance (core.tests.test_af31_intelligence.MemoryTest.test_persistence_isolation_and_relevance)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:32"
+  },
+  {
+   "status": "PASS",
+   "name": "test_secret_memory_is_refused (core.tests.test_af31_intelligence.MemoryTest.test_secret_memory_is_refused)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:32"
+  },
+  {
+   "status": "PASS",
+   "name": "test_stale_invalid_and_sourceless_entries_are_not_injected (core.tests.test_af31_intelligence.MemoryTest.test_stale_invalid_and_sourceless_entries_are_not_injected)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:32"
+  },
+  {
+   "status": "PASS",
+   "name": "test_memory_and_plan_reach_the_model_context (core.tests.test_af31_intelligence.PerceptionIntegrationTest.test_memory_and_plan_reach_the_model_context)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:33"
+  },
+  {
+   "status": "PASS",
+   "name": "test_plan_steps_dependencies_and_replan (core.tests.test_af31_intelligence.PlannerTest.test_plan_steps_dependencies_and_replan)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:33"
+  },
+  {
+   "status": "PASS",
+   "name": "test_question_blocks_and_answer_resumes (core.tests.test_af31_intelligence.PlannerTest.test_question_blocks_and_answer_resumes)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:34"
+  },
+  {
+   "status": "PASS",
+   "name": "test_sensitive_vs_vague_vs_routine (core.tests.test_af31_intelligence.PolicyTest.test_sensitive_vs_vague_vs_routine)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:34"
+  },
+  {
+   "status": "PASS",
+   "name": "test_wrong_claim_is_corrected_with_evidence (core.tests.test_af31_intelligence.PolicyTest.test_wrong_claim_is_corrected_with_evidence)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:34"
+  },
+  {
+   "status": "PASS",
+   "name": "test_evidence_success_stops (core.tests.test_af32_loop_policy.LoopPolicyTest.test_evidence_success_stops)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:34"
+  },
+  {
+   "status": "PASS",
+   "name": "test_no_success_without_test_evidence (core.tests.test_af32_loop_policy.LoopPolicyTest.test_no_success_without_test_evidence)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:34"
+  },
+  {
+   "status": "PASS",
+   "name": "test_real_progress_allows_more_than_three_attempts (core.tests.test_af32_loop_policy.LoopPolicyTest.test_real_progress_allows_more_than_three_attempts)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:34"
+  },
+  {
+   "status": "PASS",
+   "name": "test_repeated_failure_without_progress_is_deadlock (core.tests.test_af32_loop_policy.LoopPolicyTest.test_repeated_failure_without_progress_is_deadlock)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:34"
+  },
+  {
+   "status": "PASS",
+   "name": "test_safety_cap_and_time_budget_remain (core.tests.test_af32_loop_policy.LoopPolicyTest.test_safety_cap_and_time_budget_remain)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:34"
+  },
+  {
+   "status": "PASS",
+   "name": "test_strategy_rotation_is_real_not_cosmetic (core.tests.test_af32_loop_policy.LoopPolicyTest.test_strategy_rotation_is_real_not_cosmetic)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:34"
+  },
+  {
+   "status": "PASS",
+   "name": "test_idle_success_does_not_hide_assistant_completion (core.tests.test_af35_integrity.GateIntegrityTest.test_idle_success_does_not_hide_assistant_completion)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:34"
+  },
+  {
+   "status": "PASS",
+   "name": "test_multi_resource_permission_requires_all_in_project (core.tests.test_af35_integrity.GateIntegrityTest.test_multi_resource_permission_requires_all_in_project)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:34"
+  },
+  {
+   "status": "PASS",
+   "name": "test_no_coverage_is_not_tested_not_fail (core.tests.test_af35_integrity.GateIntegrityTest.test_no_coverage_is_not_tested_not_fail)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:34"
+  },
+  {
+   "status": "PASS",
+   "name": "test_skip_is_not_green_and_replan_requires_failed_evidence (core.tests.test_af35_integrity.PlannerIntegrityTest.test_skip_is_not_green_and_replan_requires_failed_evidence)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:34"
+  },
+  {
+   "status": "PASS",
+   "name": "test_unverified_tests_do_not_pass_git_preconditions (core.tests.test_af35_integrity.SmartReleaseGateTest.test_unverified_tests_do_not_pass_git_preconditions)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:34"
+  },
+  {
+   "status": "PASS",
+   "name": "test_cancel_is_not_overwritten_by_late_finish_or_fail (core.tests.test_af35_integrity.TaskStateIntegrityTest.test_cancel_is_not_overwritten_by_late_finish_or_fail)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:34"
+  },
+  {
+   "status": "PASS",
+   "name": "test_done_task_is_not_reverted_by_late_worker_exception (core.tests.test_af35_integrity.TaskStateIntegrityTest.test_done_task_is_not_reverted_by_late_worker_exception)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:34"
+  },
+  {
+   "status": "PASS",
+   "name": "test_permission_decision_is_deduplicated (core.tests.test_af35_integrity.ToolEventIntegrityTest.test_permission_decision_is_deduplicated)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:34"
+  },
+  {
+   "status": "PASS",
+   "name": "test_tool_failed_event_is_recorded_as_real_failure (core.tests.test_af35_integrity.ToolEventIntegrityTest.test_tool_failed_event_is_recorded_as_real_failure)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:34"
+  },
+  {
+   "status": "PASS",
+   "name": "test_tool_success_with_nonzero_metadata_exit_is_failure (core.tests.test_af35_integrity.ToolEventIntegrityTest.test_tool_success_with_nonzero_metadata_exit_is_failure)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:34"
+  },
+  {
+   "status": "PASS",
+   "name": "test_expired_token_cannot_resume (core.tests.test_af36_governance.AskResumeTest.test_expired_token_cannot_resume)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:34"
+  },
+  {
+   "status": "PASS",
+   "name": "test_human_view_redacts_token (core.tests.test_af36_governance.AskResumeTest.test_human_view_redacts_token)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:34"
+  },
+  {
+   "status": "PASS",
+   "name": "test_one_shot_token_resumes_same_task_and_old_token_fails (core.tests.test_af36_governance.AskResumeTest.test_one_shot_token_resumes_same_task_and_old_token_fails)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:35"
+  },
+  {
+   "status": "PASS",
+   "name": "test_failed_tool_from_backend_is_not_success (core.tests.test_af36_governance.BackendRecordingTest.test_failed_tool_from_backend_is_not_success)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:35"
+  },
+  {
+   "status": "PASS",
+   "name": "test_tool_events_recorded_without_browser_and_no_duplicates (core.tests.test_af36_governance.BackendRecordingTest.test_tool_events_recorded_without_browser_and_no_duplicates)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:35"
+  },
+  {
+   "status": "PASS",
+   "name": "test_deploy_gate_requires_real_health (core.tests.test_af36_governance.GateGovernanceTest.test_deploy_gate_requires_real_health)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:35"
+  },
+  {
+   "status": "PASS",
+   "name": "test_permission_gate_states (core.tests.test_af36_governance.GateGovernanceTest.test_permission_gate_states)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:35"
+  },
+  {
+   "status": "PASS",
+   "name": "test_version_is_single_source_of_truth (core.tests.test_af36_governance.GateGovernanceTest.test_version_is_single_source_of_truth)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:35"
+  },
+  {
+   "status": "PASS",
+   "name": "test_ask_midloop_parks_with_context_and_resumes_same_cycle (core.tests.test_af37_lifecycle.MidLoopAskTest.test_ask_midloop_parks_with_context_and_resumes_same_cycle)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:35"
+  },
+  {
+   "status": "PASS",
+   "name": "test_cancel_while_waiting_is_honest_and_token_dies (core.tests.test_af37_lifecycle.MidLoopAskTest.test_cancel_while_waiting_is_honest_and_token_dies)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:35"
+  },
+  {
+   "status": "PASS",
+   "name": "test_node_and_monorepo_detection (core.tests.test_af39_project_model.ProjectModelTest.test_node_and_monorepo_detection)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:36"
+  },
+  {
+   "status": "PASS",
+   "name": "test_project_model_store_is_separate_from_general_memory (core.tests.test_af39_project_model.ProjectModelTest.test_project_model_store_is_separate_from_general_memory)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:36"
+  },
+  {
+   "status": "PASS",
+   "name": "test_python_project_facts_are_source_tagged (core.tests.test_af39_project_model.ProjectModelTest.test_python_project_facts_are_source_tagged)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:37"
+  },
+  {
+   "status": "PASS",
+   "name": "test_targeted_refresh_invalidates_changed_source (core.tests.test_af39_project_model.ProjectModelTest.test_targeted_refresh_invalidates_changed_source)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:38"
+  },
+  {
+   "status": "PASS",
+   "name": "test_unknown_and_incomplete_projects_are_honest (core.tests.test_af39_project_model.ProjectModelTest.test_unknown_and_incomplete_projects_are_honest)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:38"
+  },
+  {
+   "status": "PASS",
+   "name": "test_ast_symbols_and_line_tagged_references (core.tests.test_af40_code_intelligence.CodeIntelligenceTest.test_ast_symbols_and_line_tagged_references)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:39"
+  },
+  {
+   "status": "PASS",
+   "name": "test_baseline_survives_build_and_reports_real_diff (core.tests.test_af40_code_intelligence.CodeIntelligenceTest.test_baseline_survives_build_and_reports_real_diff)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:40"
+  },
+  {
+   "status": "PASS",
+   "name": "test_impact_includes_direct_indirect_contracts_tests (core.tests.test_af40_code_intelligence.CodeIntelligenceTest.test_impact_includes_direct_indirect_contracts_tests)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:40"
+  },
+  {
+   "status": "PASS",
+   "name": "test_line_numbered_context_is_relevant_and_bounded (core.tests.test_af40_code_intelligence.CodeIntelligenceTest.test_line_numbered_context_is_relevant_and_bounded)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:41"
+  },
+  {
+   "status": "PASS",
+   "name": "test_real_test_command_runs_and_detects_regression (core.tests.test_af40_code_intelligence.CodeIntelligenceTest.test_real_test_command_runs_and_detects_regression)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:42"
+  },
+  {
+   "status": "PASS",
+   "name": "test_reanalyze_after_real_change_invalidates_stale_facts (core.tests.test_af40_code_intelligence.CodeIntelligenceTest.test_reanalyze_after_real_change_invalidates_stale_facts)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:42"
+  },
+  {
+   "status": "PASS",
+   "name": "test_unknown_language_is_honest (core.tests.test_af40_code_intelligence.CodeIntelligenceTest.test_unknown_language_is_honest)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:43"
+  },
+  {
+   "status": "PASS",
+   "name": "test_missing_tool_is_honest_and_alternative_selected (core.tests.test_af42_environment.EnvironmentModelTest.test_missing_tool_is_honest_and_alternative_selected)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:44"
+  },
+  {
+   "status": "PASS",
+   "name": "test_planner_uses_allowed_command_not_unavailable_tool (core.tests.test_af42_environment.EnvironmentModelTest.test_planner_uses_allowed_command_not_unavailable_tool)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:44"
+  },
+  {
+   "status": "PASS",
+   "name": "test_real_tools_and_policy_are_source_tagged (core.tests.test_af42_environment.EnvironmentModelTest.test_real_tools_and_policy_are_source_tagged)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:45"
+  },
+  {
+   "status": "PASS",
+   "name": "test_refresh_updates_environment_signature (core.tests.test_af42_environment.EnvironmentModelTest.test_refresh_updates_environment_signature)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:46"
+  },
+  {
+   "status": "PASS",
+   "name": "test_execution_boundary_rejects_outside_and_traversal (core.tests.test_af43_path_grounding.PathGroundingTest.test_execution_boundary_rejects_outside_and_traversal)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:46"
+  },
+  {
+   "status": "PASS",
+   "name": "test_node_path_grounding (core.tests.test_af43_path_grounding.PathGroundingTest.test_node_path_grounding)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:46"
+  },
+  {
+   "status": "PASS",
+   "name": "test_path_recovery_hint_uses_verified_files (core.tests.test_af43_path_grounding.PathGroundingTest.test_path_recovery_hint_uses_verified_files)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:46"
+  },
+  {
+   "status": "PASS",
+   "name": "test_verified_paths_only_and_scoped_discovery (core.tests.test_af43_path_grounding.PathGroundingTest.test_verified_paths_only_and_scoped_discovery)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:46"
+  },
+  {
+   "status": "PASS",
+   "name": "test_repeated_rejection_asks_with_exact_limit (core.tests.test_af44_recovery.AgentLoopPolicyTest.test_repeated_rejection_asks_with_exact_limit)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:46"
+  },
+  {
+   "status": "PASS",
+   "name": "test_allowed_command_keeps_explanation_but_decision_once (core.tests.test_af44_recovery.BoundaryExplanationTest.test_allowed_command_keeps_explanation_but_decision_once)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:46"
+  },
+  {
+   "status": "PASS",
+   "name": "test_network_rejection_is_structured_not_success (core.tests.test_af44_recovery.BoundaryExplanationTest.test_network_rejection_is_structured_not_success)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:47"
+  },
+  {
+   "status": "PASS",
+   "name": "test_outside_path_and_destructive_are_explained (core.tests.test_af44_recovery.BoundaryExplanationTest.test_outside_path_and_destructive_are_explained)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:47"
+  },
+  {
+   "status": "PASS",
+   "name": "test_reply_sends_message_and_validates_decision (core.tests.test_af44_recovery.PermissionReplyTest.test_reply_sends_message_and_validates_decision)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:47"
+  },
+  {
+   "status": "PASS",
+   "name": "test_bridge_headless_replies_reject_with_message_and_records (core.tests.test_af44_recovery.PolicyRejectionEvidenceTest.test_bridge_headless_replies_reject_with_message_and_records)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:47"
+  },
+  {
+   "status": "PASS",
+   "name": "test_rejection_is_blocked_evidence_and_feeds_next_decision (core.tests.test_af44_recovery.PolicyRejectionEvidenceTest.test_rejection_is_blocked_evidence_and_feeds_next_decision)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:48"
+  },
+  {
+   "status": "PASS",
+   "name": "test_opencode_v226_completion_shape_is_recognized (core.tests.test_af44_recovery.TurnVerdictTest.test_opencode_v226_completion_shape_is_recognized)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:48"
+  },
+  {
+   "status": "PASS",
+   "name": "test_all_safe_resources_are_allowed (core.tests.test_af45_build_delivery.ChainedShellPolicyTest.test_all_safe_resources_are_allowed)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:48"
+  },
+  {
+   "status": "PASS",
+   "name": "test_one_unsafe_resource_rejects_the_whole_request (core.tests.test_af45_build_delivery.ChainedShellPolicyTest.test_one_unsafe_resource_rejects_the_whole_request)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:48"
+  },
+  {
+   "status": "PASS",
+   "name": "test_readonly_discovery_commands_allowed (core.tests.test_af45_build_delivery.ChainedShellPolicyTest.test_readonly_discovery_commands_allowed)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:48"
+  },
+  {
+   "status": "PASS",
+   "name": "test_single_command_behaviour_unchanged (core.tests.test_af45_build_delivery.ChainedShellPolicyTest.test_single_command_behaviour_unchanged)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:48"
+  },
+  {
+   "status": "PASS",
+   "name": "test_json_password_literal_blocks_export (core.tests.test_af46_release_gate.ReleaseGateTest.test_json_password_literal_blocks_export)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:48"
+  },
+  {
+   "status": "PASS",
+   "name": "test_placeholder_password_is_only_a_warning (core.tests.test_af46_release_gate.ReleaseGateTest.test_placeholder_password_is_only_a_warning)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:48"
+  },
+  {
+   "status": "PASS",
+   "name": "test_php_shell_only_allows_lint (core.tests.test_af47_release_closure.PhpFirstClassTest.test_php_shell_only_allows_lint)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:48"
+  },
+  {
+   "status": "PASS",
+   "name": "test_runner_detects_php_and_lints (core.tests.test_af47_release_closure.PhpFirstClassTest.test_runner_detects_php_and_lints)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:48"
+  },
+  {
+   "status": "PASS",
+   "name": "test_types_exist_in_real_registry (core.tests.test_af47_release_closure.PhpFirstClassTest.test_types_exist_in_real_registry)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:48"
+  },
+  {
+   "status": "PASS",
+   "name": "test_wordpress_contract_detects_real_defects (core.tests.test_af47_release_closure.PhpFirstClassTest.test_wordpress_contract_detects_real_defects)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:48"
+  },
+  {
+   "status": "PASS",
+   "name": "test_fallback_uses_only_real_enabled_model (core.tests.test_af47_release_closure.QuotaDetectionTest.test_fallback_uses_only_real_enabled_model)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:48"
+  },
+  {
+   "status": "PASS",
+   "name": "test_no_fallback_without_verified_models (core.tests.test_af47_release_closure.QuotaDetectionTest.test_no_fallback_without_verified_models)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:48"
+  },
+  {
+   "status": "PASS",
+   "name": "test_real_quota_message_detected (core.tests.test_af47_release_closure.QuotaDetectionTest.test_real_quota_message_detected)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:48"
+  },
+  {
+   "status": "PASS",
+   "name": "test_remediation_names_files_and_secure_bootstrap (core.tests.test_af47_release_closure.SecurityRemediationTest.test_remediation_names_files_and_secure_bootstrap)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:48"
+  },
+  {
+   "status": "PASS",
+   "name": "test_assets_are_packaged_and_verified (core.tests.test_af49_assets.AndroidAssetPackagingTest.test_assets_are_packaged_and_verified)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:52"
+  },
+  {
+   "status": "PASS",
+   "name": "test_engine_error_carries_findings (core.tests.test_af50_build_repair.CompileFindingsTest.test_engine_error_carries_findings)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:52"
+  },
+  {
+   "status": "PASS",
+   "name": "test_no_findings_returns_empty (core.tests.test_af50_build_repair.CompileFindingsTest.test_no_findings_returns_empty)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:52"
+  },
+  {
+   "status": "PASS",
+   "name": "test_real_javac_output_is_structured (core.tests.test_af50_build_repair.CompileFindingsTest.test_real_javac_output_is_structured)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:52"
+  },
+  {
+   "status": "PASS",
+   "name": "test_busy_session_is_interrupted_not_prompted (core.tests.test_af50_repair_loop.RepairLoopTest.test_busy_session_is_interrupted_not_prompted)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:52"
+  },
+  {
+   "status": "PASS",
+   "name": "test_repeated_identical_error_stops_without_new_turn (core.tests.test_af50_repair_loop.RepairLoopTest.test_repeated_identical_error_stops_without_new_turn)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:52"
+  },
+  {
+   "status": "PASS",
+   "name": "test_auto_uses_real_capability_and_complexity (core.tests.test_af51_reasoning.ReasoningTest.test_auto_uses_real_capability_and_complexity)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:52"
+  },
+  {
+   "status": "PASS",
+   "name": "test_default_persists (core.tests.test_af51_reasoning.ReasoningTest.test_default_persists)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:52"
+  },
+  {
+   "status": "PASS",
+   "name": "test_inexact_level_is_flagged (core.tests.test_af51_reasoning.ReasoningTest.test_inexact_level_is_flagged)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:52"
+  },
+  {
+   "status": "PASS",
+   "name": "test_real_variants_map_exactly (core.tests.test_af51_reasoning.ReasoningTest.test_real_variants_map_exactly)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:52"
+  },
+  {
+   "status": "PASS",
+   "name": "test_unsupported_model_is_honest (core.tests.test_af51_reasoning.ReasoningTest.test_unsupported_model_is_honest)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:52"
+  },
+  {
+   "status": "PASS",
+   "name": "test_mention_is_not_an_action (core.tests.test_af53_policy.AskPolicyTest.test_mention_is_not_an_action)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:52"
+  },
+  {
+   "status": "PASS",
+   "name": "test_real_high_risk_actions_still_confirm (core.tests.test_af53_policy.AskPolicyTest.test_real_high_risk_actions_still_confirm)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:52"
+  },
+  {
+   "status": "PASS",
+   "name": "test_recommended_option_is_first (core.tests.test_af53_policy.AskPolicyTest.test_recommended_option_is_first)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:52"
+  },
+  {
+   "status": "PASS",
+   "name": "test_archive_keeps_all_ask_data (core.tests.test_af54_archive.ArchiveTest.test_archive_keeps_all_ask_data)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:52"
+  },
+  {
+   "status": "PASS",
+   "name": "test_expiry_uses_reject_with_explicit_message (core.tests.test_af56_permissions.PermissionReplyTest.test_expiry_uses_reject_with_explicit_message)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:52"
+  },
+  {
+   "status": "PASS",
+   "name": "test_reply_once_skips_missing_and_repeats (core.tests.test_af56_permissions.PermissionReplyTest.test_reply_once_skips_missing_and_repeats)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:52"
+  },
+  {
+   "status": "PASS",
+   "name": "test_terminal_assistant_clears_stale_running_and_shows_pending (core.tests.test_af56_permissions.StateTest.test_terminal_assistant_clears_stale_running_and_shows_pending)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:52"
+  },
+  {
+   "status": "PASS",
+   "name": "test_android_adapter_is_real_and_scoped (core.tests.test_afnext_gateway.EngineAdapterTest.test_android_adapter_is_real_and_scoped)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:52"
+  },
+  {
+   "status": "PASS",
+   "name": "test_engine_result_is_honest (core.tests.test_afnext_gateway.EngineAdapterTest.test_engine_result_is_honest)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:52"
+  },
+  {
+   "status": "PASS",
+   "name": "test_default_gateway_is_real_opencode_adapter (core.tests.test_afnext_gateway.GatewayTest.test_default_gateway_is_real_opencode_adapter)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:52"
+  },
+  {
+   "status": "PASS",
+   "name": "test_module_seams_delegate_to_gateway (core.tests.test_afnext_gateway.GatewayTest.test_module_seams_delegate_to_gateway)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:52"
+  },
+  {
+   "status": "PASS",
+   "name": "test_session_state_view_maps_real_fields (core.tests.test_afnext_gateway.GatewayTest.test_session_state_view_maps_real_fields)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:52"
+  },
+  {
+   "status": "PASS",
+   "name": "test_set_gateway_restores_default (core.tests.test_afnext_gateway.GatewayTest.test_set_gateway_restores_default)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:52"
+  },
+  {
+   "status": "PASS",
+   "name": "test_allowed_read_executes_and_records (core.tests.test_afnext_p2_registry.ExecutionTest.test_allowed_read_executes_and_records)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:52"
+  },
+  {
+   "status": "PASS",
+   "name": "test_duplicate_call_id_refused (core.tests.test_afnext_p2_registry.ExecutionTest.test_duplicate_call_id_refused)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:52"
+  },
+  {
+   "status": "PASS",
+   "name": "test_forbidden_shell_is_blocked (core.tests.test_afnext_p2_registry.ExecutionTest.test_forbidden_shell_is_blocked)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:52"
+  },
+  {
+   "status": "PASS",
+   "name": "test_forbidden_tool_is_not_executed (core.tests.test_afnext_p2_registry.ExecutionTest.test_forbidden_tool_is_not_executed)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:52"
+  },
+  {
+   "status": "PASS",
+   "name": "test_timeout_is_honest (core.tests.test_afnext_p2_registry.ExecutionTest.test_timeout_is_honest)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:53"
+  },
+  {
+   "status": "PASS",
+   "name": "test_input_validation_reports_missing_field (core.tests.test_afnext_p2_registry.RegistryTest.test_input_validation_reports_missing_field)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:53"
+  },
+  {
+   "status": "PASS",
+   "name": "test_perception_exposes_only_allowed_tools (core.tests.test_afnext_p2_registry.RegistryTest.test_perception_exposes_only_allowed_tools)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:53"
+  },
+  {
+   "status": "PASS",
+   "name": "test_registry_scopes_tools_for_agent (core.tests.test_afnext_p2_registry.RegistryTest.test_registry_scopes_tools_for_agent)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:53"
+  },
+  {
+   "status": "PASS",
+   "name": "test_acceptance_rejects_missing_sections (core.tests.test_afnext_p3_specialists.ArtifactTest.test_acceptance_rejects_missing_sections)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:53"
+  },
+  {
+   "status": "PASS",
+   "name": "test_artifact_written_through_registry_and_versioned (core.tests.test_afnext_p3_specialists.ArtifactTest.test_artifact_written_through_registry_and_versioned)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:53"
+  },
+  {
+   "status": "PASS",
+   "name": "test_conflict_and_decision_are_recorded (core.tests.test_afnext_p3_specialists.ArtifactTest.test_conflict_and_decision_are_recorded)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:53"
+  },
+  {
+   "status": "PASS",
+   "name": "test_dependency_unlocks_after_acceptance (core.tests.test_afnext_p3_specialists.ArtifactTest.test_dependency_unlocks_after_acceptance)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:53"
+  },
+  {
+   "status": "PASS",
+   "name": "test_dependencies_and_parallel_groups (core.tests.test_afnext_p3_specialists.ContractTest.test_dependencies_and_parallel_groups)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:53"
+  },
+  {
+   "status": "PASS",
+   "name": "test_nine_roles_have_complete_contracts (core.tests.test_afnext_p3_specialists.ContractTest.test_nine_roles_have_complete_contracts)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:53"
+  },
+  {
+   "status": "PASS",
+   "name": "test_orchestrator_plan_is_dag_aware (core.tests.test_afnext_p3_specialists.ContractTest.test_orchestrator_plan_is_dag_aware)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:53"
+  },
+  {
+   "status": "PASS",
+   "name": "test_adapter_for_every_engine_and_desktop_blocked (core.tests.test_afnext_p4_engines.ContractTest.test_adapter_for_every_engine_and_desktop_blocked)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:53"
+  },
+  {
+   "status": "PASS",
+   "name": "test_six_profiles_have_full_contract (core.tests.test_afnext_p4_engines.ContractTest.test_six_profiles_have_full_contract)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:53"
+  },
+  {
+   "status": "PASS",
+   "name": "test_status_vocabulary_and_real_tools (core.tests.test_afnext_p4_engines.DiscoveryTest.test_status_vocabulary_and_real_tools)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:57"
+  },
+  {
+   "status": "PASS",
+   "name": "test_architects_receive_capability_advice (core.tests.test_afnext_p4_engines.SelectionTest.test_architects_receive_capability_advice)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:57"
+  },
+  {
+   "status": "PASS",
+   "name": "test_desktop_blocked_with_reason (core.tests.test_afnext_p4_engines.SelectionTest.test_desktop_blocked_with_reason)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:57"
+  },
+  {
+   "status": "PASS",
+   "name": "test_selection_uses_capability_not_only_installed (core.tests.test_afnext_p4_engines.SelectionTest.test_selection_uses_capability_not_only_installed)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:57"
+  },
+  {
+   "status": "PASS",
+   "name": "test_three_d_requirement_is_not_pretended_as_2d (core.tests.test_afnext_p4_engines.SelectionTest.test_three_d_requirement_is_not_pretended_as_2d)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:57"
+  },
+  {
+   "status": "PASS",
+   "name": "test_media_and_performance_are_honest (core.tests.test_afnext_p5_quality.CheckTest.test_media_and_performance_are_honest)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:57"
+  },
+  {
+   "status": "PASS",
+   "name": "test_security_critical_found (core.tests.test_afnext_p5_quality.CheckTest.test_security_critical_found)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:57"
+  },
+  {
+   "status": "PASS",
+   "name": "test_ux_detects_missing_main_path_and_lorem (core.tests.test_afnext_p5_quality.CheckTest.test_ux_detects_missing_main_path_and_lorem)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:57"
+  },
+  {
+   "status": "PASS",
+   "name": "test_visual_detects_real_defects (core.tests.test_afnext_p5_quality.CheckTest.test_visual_detects_real_defects)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:57"
+  },
+  {
+   "status": "PASS",
+   "name": "test_critical_blocks_even_with_high_score (core.tests.test_afnext_p5_quality.DecisionTest.test_critical_blocks_even_with_high_score)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:57"
+  },
+  {
+   "status": "PASS",
+   "name": "test_exception_never_clears_critical (core.tests.test_afnext_p5_quality.DecisionTest.test_exception_never_clears_critical)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:57"
+  },
+  {
+   "status": "PASS",
+   "name": "test_high_holds_unless_explicit_decision (core.tests.test_afnext_p5_quality.DecisionTest.test_high_holds_unless_explicit_decision)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:57"
+  },
+  {
+   "status": "PASS",
+   "name": "test_medium_low_release (core.tests.test_afnext_p5_quality.DecisionTest.test_medium_low_release)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:57"
+  },
+  {
+   "status": "PASS",
+   "name": "test_score_is_informational_only (core.tests.test_afnext_p5_quality.DecisionTest.test_score_is_informational_only)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:39:57"
+  },
+  {
+   "status": "PASS",
+   "name": "test_governed_evaluation_writes_real_evidence (core.tests.test_afnext_p5_quality.EvaluateTest.test_governed_evaluation_writes_real_evidence)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:40:01"
   },
   {
    "status": "PASS",
@@ -86,7 +1254,7 @@
    "detail": "real unittest execution",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:02"
+   "at": "2026-11-27T04:40:01"
   },
   {
    "status": "PASS",
@@ -94,7 +1262,7 @@
    "detail": "real unittest execution",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:02"
+   "at": "2026-11-27T04:40:01"
   },
   {
    "status": "PASS",
@@ -102,7 +1270,7 @@
    "detail": "real unittest execution",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:02"
+   "at": "2026-11-27T04:40:01"
   },
   {
    "status": "PASS",
@@ -110,7 +1278,7 @@
    "detail": "real unittest execution",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:02"
+   "at": "2026-11-27T04:40:01"
   },
   {
    "status": "PASS",
@@ -118,7 +1286,7 @@
    "detail": "real unittest execution",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:02"
+   "at": "2026-11-27T04:40:01"
   },
   {
    "status": "PASS",
@@ -126,7 +1294,7 @@
    "detail": "real unittest execution",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:03"
+   "at": "2026-11-27T04:40:02"
   },
   {
    "status": "PASS",
@@ -134,7 +1302,7 @@
    "detail": "real unittest execution",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:03"
+   "at": "2026-11-27T04:40:02"
   },
   {
    "status": "PASS",
@@ -142,7 +1310,7 @@
    "detail": "real unittest execution",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:03"
+   "at": "2026-11-27T04:40:03"
   },
   {
    "status": "PASS",
@@ -150,7 +1318,7 @@
    "detail": "real unittest execution",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:03"
+   "at": "2026-11-27T04:40:03"
   },
   {
    "status": "PASS",
@@ -158,7 +1326,7 @@
    "detail": "real unittest execution",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:03"
+   "at": "2026-11-27T04:40:03"
   },
   {
    "status": "PASS",
@@ -166,7 +1334,7 @@
    "detail": "real unittest execution",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:03"
+   "at": "2026-11-27T04:40:03"
   },
   {
    "status": "PASS",
@@ -174,7 +1342,7 @@
    "detail": "real unittest execution",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:03"
+   "at": "2026-11-27T04:40:03"
   },
   {
    "status": "PASS",
@@ -182,7 +1350,7 @@
    "detail": "real unittest execution",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:03"
+   "at": "2026-11-27T04:40:03"
   },
   {
    "status": "PASS",
@@ -190,7 +1358,7 @@
    "detail": "real unittest execution",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:03"
+   "at": "2026-11-27T04:40:03"
   },
   {
    "status": "PASS",
@@ -198,7 +1366,7 @@
    "detail": "real unittest execution",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:03"
+   "at": "2026-11-27T04:40:03"
   },
   {
    "status": "PASS",
@@ -206,7 +1374,7 @@
    "detail": "real unittest execution",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:03"
+   "at": "2026-11-27T04:40:03"
   },
   {
    "status": "PASS",
@@ -214,7 +1382,247 @@
    "detail": "real unittest execution",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:03"
+   "at": "2026-11-27T04:40:03"
+  },
+  {
+   "status": "PASS",
+   "name": "test_edit_provider_still_receives_prompt_in_kwargs (core.tests.test_image_generate_adapter.AdapterTest.test_edit_provider_still_receives_prompt_in_kwargs)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:40:03"
+  },
+  {
+   "status": "PASS",
+   "name": "test_prompt_reaches_provider_exactly_once_with_other_fields_intact (core.tests.test_image_generate_adapter.AdapterTest.test_prompt_reaches_provider_exactly_once_with_other_fields_intact)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:40:03"
+  },
+  {
+   "status": "PASS",
+   "name": "test_success_and_provider_error_through_governed_tool (core.tests.test_image_generate_adapter.AdapterTest.test_success_and_provider_error_through_governed_tool)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:40:03"
+  },
+  {
+   "status": "PASS",
+   "name": "test_governed_tool_execution_and_scope_denial (core.tests.test_image_provider.ProcessingTest.test_governed_tool_execution_and_scope_denial)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:40:03"
+  },
+  {
+   "status": "PASS",
+   "name": "test_inspect_is_real_measurement (core.tests.test_image_provider.ProcessingTest.test_inspect_is_real_measurement)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:40:03"
+  },
+  {
+   "status": "PASS",
+   "name": "test_resize_and_sprite_sheet_preparation (core.tests.test_image_provider.ProcessingTest.test_resize_and_sprite_sheet_preparation)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:40:03"
+  },
+  {
+   "status": "PASS",
+   "name": "test_white_to_alpha_creates_real_transparent_png (core.tests.test_image_provider.ProcessingTest.test_white_to_alpha_creates_real_transparent_png)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:40:03"
+  },
+  {
+   "status": "PASS",
+   "name": "test_blocked_generation_never_creates_a_file (core.tests.test_image_provider.ProviderTest.test_blocked_generation_never_creates_a_file)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:40:03"
+  },
+  {
+   "status": "PASS",
+   "name": "test_independent_from_text_provider_and_no_secrets (core.tests.test_image_provider.ProviderTest.test_independent_from_text_provider_and_no_secrets)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:40:03"
+  },
+  {
+   "status": "PASS",
+   "name": "test_three_independent_providers_and_honest_status (core.tests.test_image_provider.ProviderTest.test_three_independent_providers_and_honest_status)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:40:03"
+  },
+  {
+   "status": "PASS",
+   "name": "test_tools_registered_with_independent_scopes (core.tests.test_image_provider.ProviderTest.test_tools_registered_with_independent_scopes)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:40:03"
+  },
+  {
+   "status": "PASS",
+   "name": "test_asset_versions_never_overwrite_and_png_validated (core.tests.test_image_remote.ProviderTest.test_asset_versions_never_overwrite_and_png_validated)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:40:03"
+  },
+  {
+   "status": "PASS",
+   "name": "test_auth_failure_malformed_timeout_and_missing_credential (core.tests.test_image_remote.ProviderTest.test_auth_failure_malformed_timeout_and_missing_credential)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:40:03"
+  },
+  {
+   "status": "PASS",
+   "name": "test_bfl_polling_and_local_reference_blocked (core.tests.test_image_remote.ProviderTest.test_bfl_polling_and_local_reference_blocked)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:40:03"
+  },
+  {
+   "status": "PASS",
+   "name": "test_cost_unknown_and_limits_reject_before_any_call (core.tests.test_image_remote.ProviderTest.test_cost_unknown_and_limits_reject_before_any_call)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:40:03"
+  },
+  {
+   "status": "PASS",
+   "name": "test_gemini_multiturn_and_reference_limit (core.tests.test_image_remote.ProviderTest.test_gemini_multiturn_and_reference_limit)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:40:03"
+  },
+  {
+   "status": "PASS",
+   "name": "test_no_real_network_and_no_auto_fallback (core.tests.test_image_remote.ProviderTest.test_no_real_network_and_no_auto_fallback)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:40:03"
+  },
+  {
+   "status": "PASS",
+   "name": "test_openai_generation_and_edit_with_reference (core.tests.test_image_remote.ProviderTest.test_openai_generation_and_edit_with_reference)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:40:03"
+  },
+  {
+   "status": "PASS",
+   "name": "test_output_path_restriction (core.tests.test_image_remote.ProviderTest.test_output_path_restriction)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:40:03"
+  },
+  {
+   "status": "PASS",
+   "name": "test_three_official_providers_are_registered_with_env_credentials (core.tests.test_image_remote.ProviderTest.test_three_official_providers_are_registered_with_env_credentials)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:40:03"
+  },
+  {
+   "status": "PASS",
+   "name": "test_approval_hash_mismatch_and_zero_cost_governance (core.tests.test_openrouter_image.OpenRouterTest.test_approval_hash_mismatch_and_zero_cost_governance)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:40:03"
+  },
+  {
+   "status": "PASS",
+   "name": "test_http_error_matrix_and_eu_routing (core.tests.test_openrouter_image.OpenRouterTest.test_http_error_matrix_and_eu_routing)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:40:03"
+  },
+  {
+   "status": "PASS",
+   "name": "test_jpeg_response_is_safely_converted_to_png (core.tests.test_openrouter_image.OpenRouterTest.test_jpeg_response_is_safely_converted_to_png)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:40:03"
+  },
+  {
+   "status": "PASS",
+   "name": "test_malformed_responses_and_no_url_fallback (core.tests.test_openrouter_image.OpenRouterTest.test_malformed_responses_and_no_url_fallback)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:40:03"
+  },
+  {
+   "status": "PASS",
+   "name": "test_no_key_and_no_real_network (core.tests.test_openrouter_image.OpenRouterTest.test_no_key_and_no_real_network)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:40:03"
+  },
+  {
+   "status": "PASS",
+   "name": "test_references_edit_paid_model_and_no_fallback (core.tests.test_openrouter_image.OpenRouterTest.test_references_edit_paid_model_and_no_fallback)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:40:03"
+  },
+  {
+   "status": "PASS",
+   "name": "test_registration_and_exact_model (core.tests.test_openrouter_image.OpenRouterTest.test_registration_and_exact_model)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:40:03"
+  },
+  {
+   "status": "PASS",
+   "name": "test_success_saves_real_png_with_zero_billing (core.tests.test_openrouter_image.OpenRouterTest.test_success_saves_real_png_with_zero_billing)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:40:03"
+  },
+  {
+   "status": "PASS",
+   "name": "test_text_response_is_rejected_with_diagnostics (core.tests.test_openrouter_image.OpenRouterTest.test_text_response_is_rejected_with_diagnostics)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:40:03"
+  },
+  {
+   "status": "PASS",
+   "name": "test_five_red_green_cycles_are_driven_by_real_evidence_flag (core.tests.test_orchestrator_loop.OrchestratorLoopTest.test_five_red_green_cycles_are_driven_by_real_evidence_flag)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:40:04"
   },
   {
    "status": "PASS",
@@ -222,7 +1630,7 @@
    "detail": "real unittest execution",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:03"
+   "at": "2026-11-27T04:40:04"
   },
   {
    "status": "PASS",
@@ -230,7 +1638,7 @@
    "detail": "real unittest execution",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:03"
+   "at": "2026-11-27T04:40:04"
   },
   {
    "status": "PASS",
@@ -238,7 +1646,7 @@
    "detail": "real unittest execution",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:03"
+   "at": "2026-11-27T04:40:04"
   },
   {
    "status": "PASS",
@@ -246,7 +1654,7 @@
    "detail": "real unittest execution",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:03"
+   "at": "2026-11-27T04:40:04"
   },
   {
    "status": "PASS",
@@ -254,7 +1662,7 @@
    "detail": "real unittest execution",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:03"
+   "at": "2026-11-27T04:40:04"
   },
   {
    "status": "PASS",
@@ -262,7 +1670,7 @@
    "detail": "real unittest execution",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:03"
+   "at": "2026-11-27T04:40:04"
   },
   {
    "status": "PASS",
@@ -270,7 +1678,7 @@
    "detail": "real unittest execution",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:03"
+   "at": "2026-11-27T04:40:04"
   },
   {
    "status": "PASS",
@@ -278,7 +1686,119 @@
    "detail": "real unittest execution",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:03"
+   "at": "2026-11-27T04:40:04"
+  },
+  {
+   "status": "PASS",
+   "name": "test_amend_artifact_hash_keeps_version_and_history (core.tests.test_workflow_gate.WorkflowTest.test_amend_artifact_hash_keeps_version_and_history)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:40:04"
+  },
+  {
+   "status": "PASS",
+   "name": "test_approve_runs_next_stage_exactly_once (core.tests.test_workflow_gate.WorkflowTest.test_approve_runs_next_stage_exactly_once)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:40:04"
+  },
+  {
+   "status": "PASS",
+   "name": "test_changed_artifact_invalidates_approval (core.tests.test_workflow_gate.WorkflowTest.test_changed_artifact_invalidates_approval)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:40:04"
+  },
+  {
+   "status": "PASS",
+   "name": "test_concurrent_runs_execute_once (core.tests.test_workflow_gate.WorkflowTest.test_concurrent_runs_execute_once)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:40:04"
+  },
+  {
+   "status": "PASS",
+   "name": "test_game_dag_has_13_stages_and_real_deps (core.tests.test_workflow_gate.WorkflowTest.test_game_dag_has_13_stages_and_real_deps)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:40:04"
+  },
+  {
+   "status": "PASS",
+   "name": "test_handoff_marker_never_leaks_into_artifact (core.tests.test_workflow_gate.WorkflowTest.test_handoff_marker_never_leaks_into_artifact)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:40:04"
+  },
+  {
+   "status": "PASS",
+   "name": "test_normal_tools_need_no_extra_approval (core.tests.test_workflow_gate.WorkflowTest.test_normal_tools_need_no_extra_approval)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:40:04"
+  },
+  {
+   "status": "PASS",
+   "name": "test_question_persists_and_blocks_deps (core.tests.test_workflow_gate.WorkflowTest.test_question_persists_and_blocks_deps)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:40:04"
+  },
+  {
+   "status": "PASS",
+   "name": "test_reject_and_revise_keep_old_version (core.tests.test_workflow_gate.WorkflowTest.test_reject_and_revise_keep_old_version)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:40:04"
+  },
+  {
+   "status": "PASS",
+   "name": "test_retry_from_failure_keeps_versions (core.tests.test_workflow_gate.WorkflowTest.test_retry_from_failure_keeps_versions)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:40:04"
+  },
+  {
+   "status": "PASS",
+   "name": "test_revised_goal_persists_for_downstream (core.tests.test_workflow_gate.WorkflowTest.test_revised_goal_persists_for_downstream)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:40:04"
+  },
+  {
+   "status": "PASS",
+   "name": "test_revision_note_reaches_specialist_goal (core.tests.test_workflow_gate.WorkflowTest.test_revision_note_reaches_specialist_goal)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:40:04"
+  },
+  {
+   "status": "PASS",
+   "name": "test_stage_cannot_run_without_approval (core.tests.test_workflow_gate.WorkflowTest.test_stage_cannot_run_without_approval)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:40:04"
+  },
+  {
+   "status": "PASS",
+   "name": "test_tool_failure_is_not_pass (core.tests.test_workflow_gate.WorkflowTest.test_tool_failure_is_not_pass)",
+   "detail": "real unittest execution",
+   "evidence": null,
+   "required": true,
+   "at": "2026-11-27T04:40:04"
   },
   {
    "status": "PASS",
@@ -286,7 +1806,7 @@
    "detail": "first-run overlay",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:03"
+   "at": "2026-11-27T04:40:04"
   },
   {
    "status": "PASS",
@@ -294,7 +1814,7 @@
    "detail": "hidden=false",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:03"
+   "at": "2026-11-27T04:40:04"
   },
   {
    "status": "PASS",
@@ -302,7 +1822,7 @@
    "detail": "{\"password\":\"AF26-Strong-Passphrase-123\"}",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:03"
+   "at": "2026-11-27T04:40:04"
   },
   {
    "status": "PASS",
@@ -310,7 +1830,7 @@
    "detail": "",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:03"
+   "at": "2026-11-27T04:40:04"
   },
   {
    "status": "PASS",
@@ -318,7 +1838,7 @@
    "detail": "recovery overlay",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:03"
+   "at": "2026-11-27T04:40:04"
   },
   {
    "status": "PASS",
@@ -326,7 +1846,7 @@
    "detail": "status=200",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:03"
+   "at": "2026-11-27T04:40:04"
   }
  ]
 }

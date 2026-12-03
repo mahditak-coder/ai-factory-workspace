@@ -1,0 +1,91 @@
+{
+ "project": "sr-github-live-990554",
+ "status": "ok",
+ "status_label": "موفق",
+ "version": "1.0.0",
+ "artifact": {
+  "source_path": "/data/data/com.termux/files/home/AI-Factory/exports/sr-github-live-990554-release-20261118-115918.zip",
+  "path": "/data/data/com.termux/files/usr/tmp/opencode/dl-live-sr-github-live-990554/sr-github-live-990554-1.0.0.zip",
+  "name": "sr-github-live-990554-1.0.0.zip",
+  "size_bytes": 3447,
+  "sha256": "4cf03559936176303a6ee910fed7d6b0b46b908fe2606522625c218b192c23f5",
+  "kind": "release-zip"
+ },
+ "build": {
+  "status": "ok",
+  "method": "core.release.build_release → release ZIP",
+  "kind": "release-zip",
+  "files": 8,
+  "technology": "static-web"
+ },
+ "tests": {
+  "status": "ok",
+  "method": "core.factory.testrun_combined (unittest + قرارداد نوع)",
+  "note": "تست قرارداد عملکردی «نوع webpage» اجرا شد"
+ },
+ "git": {
+  "status": "ok",
+  "committed": true,
+  "commit_count": 1,
+  "files_committed": 1,
+  "head_local": "31c899a62800f1a4209e2637323716ee345ab8e6",
+  "head_before": "53e796f79f29e9dfe47d87932acd9b17ff125844",
+  "note": "",
+  "blocked_files": [
+   ".factory/"
+  ]
+ },
+ "github": {
+  "status": "ok",
+  "remote": {
+   "raw_present": true,
+   "host": "github.com",
+   "repo": "mahditak-coder/af-smart-release-test",
+   "url": "https://github.com/mahditak-coder/af-smart-release-test"
+  },
+  "visibility": null,
+  "remote_head": "31c899a62800f1a4209e2637323716ee345ab8e6",
+  "online_match": true,
+  "note": ""
+ },
+ "steps": [
+  {
+   "step": "security-gate",
+   "ok": true,
+   "detail": "3 فایل اسکن شد"
+  },
+  {
+   "step": "build",
+   "ok": true,
+   "detail": "sr-github-live-990554-release-20261118-115918.zip — 8 فایل"
+  },
+  {
+   "step": "test",
+   "ok": true,
+   "detail": "آزمونها سبز"
+  },
+  {
+   "step": "validate",
+   "ok": true,
+   "detail": "zip_integrity، has_files"
+  },
+  {
+   "step": "deliver",
+   "ok": true,
+   "detail": "فایل با هش تأییدشده ذخیره شد"
+  },
+  {
+   "step": "git-commit",
+   "ok": true,
+   "detail": "1 ثبت"
+  },
+  {
+   "step": "github-push",
+   "ok": true,
+   "detail": "ارسال شد"
+  }
+ ],
+ "local_head": "31c899a62800f1a4209e2637323716ee345ab8e6",
+ "remote_head": "31c899a62800f1a4209e2637323716ee345ab8e6",
+ "repo": "mahditak-coder/af-smart-release-test (private)"
+}

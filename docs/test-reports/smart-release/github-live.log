@@ -1,0 +1,33 @@
+initial push OK; head= 53e796f79f29
+{
+ "status": "ok",
+ "status_label": "موفق",
+ "git": {
+  "status": "ok",
+  "committed": true,
+  "commit_count": 1,
+  "files_committed": 1,
+  "head_local": "31c899a62800f1a4209e2637323716ee345ab8e6",
+  "head_before": "53e796f79f29e9dfe47d87932acd9b17ff125844",
+  "note": "",
+  "blocked_files": [
+   ".factory/"
+  ]
+ },
+ "github": {
+  "status": "ok",
+  "remote": {
+   "raw_present": true,
+   "host": "github.com",
+   "repo": "mahditak-coder/af-smart-release-test",
+   "url": "https://github.com/mahditak-coder/af-smart-release-test"
+  },
+  "visibility": null,
+  "remote_head": "31c899a62800f1a4209e2637323716ee345ab8e6",
+  "online_match": true,
+  "note": ""
+ },
+ "local_head": "31c899a62800f1a4209e2637323716ee345ab8e6",
+ "remote_head": "31c899a62800f1a4209e2637323716ee345ab8e6"
+}
+LIVE GITHUB SYNC: PASS

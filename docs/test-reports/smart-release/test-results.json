@@ -1,6 +1,6 @@
 {
- "generated": "2026-11-23T08:14:24",
- "isolation_root": "/data/data/com.termux/files/usr/tmp/opencode/af26-sr-eqn2dog1",
+ "generated": "2026-11-26T21:28:38",
+ "isolation_root": "/data/data/com.termux/files/usr/tmp/opencode/af26-sr-m7spywqb",
  "status_model": [
   "PASS",
   "FAIL",
@@ -21,7 +21,7 @@
    "BLOCKED": 0
   },
   "required": 18,
-  "duration_s": 19.86
+  "duration_s": 12.328
  },
  "results": [
   {
@@ -30,7 +30,7 @@
    "detail": "مثبت/منفی/توضیحی — ۴ مورد",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:04",
+   "at": "2026-11-26T21:28:25",
    "real": true
   },
   {
@@ -39,7 +39,7 @@
    "detail": "پوشهٔ web-name→android و android-name→web",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:04",
+   "at": "2026-11-26T21:28:25",
    "real": true
   },
   {
@@ -48,7 +48,7 @@
    "detail": "سه مسیر ناامن رد شد",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:04",
+   "at": "2026-11-26T21:28:25",
    "real": true
   },
   {
@@ -57,7 +57,7 @@
    "detail": "blocked=2; public-block=1",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:05",
+   "at": "2026-11-26T21:28:26",
    "real": true
   },
   {
@@ -66,7 +66,7 @@
    "detail": "PUBLIC تشخیص داده شد (fake gh ایزوله، بدون تماس خارجی)",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:05",
+   "at": "2026-11-26T21:28:26",
    "real": true
   },
   {
@@ -75,16 +75,16 @@
    "detail": "behind=1 — push متوقف، بدون pull/force",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:05",
+   "at": "2026-11-26T21:28:27",
    "real": true
   },
   {
    "status": "PASS",
    "name": "7 ثبت وpush واقعیgit + تطابقhead",
-   "detail": "head محلی و remote یکسان: 9ed051eb94",
+   "detail": "head محلی و remote یکسان: 3e64b001fe",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:06",
+   "at": "2026-11-26T21:28:27",
    "real": true
   },
   {
@@ -93,7 +93,7 @@
    "detail": "stage=signing-key — صادقانه ناموفق",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:06",
+   "at": "2026-11-26T21:28:27",
    "real": true
   },
   {
@@ -102,7 +102,7 @@
    "detail": "push ناموفق صادقانه: ارسال به GitHub ناموفق: fatal: '/data/data/com.termux/files/usr/tmp/opencode/does-not-exis",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:06",
+   "at": "2026-11-26T21:28:28",
    "real": true
   },
   {
@@ -111,7 +111,7 @@
    "detail": "second run: reused_record=True, commits=0, downloads reused",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:20",
+   "at": "2026-11-26T21:28:34",
    "real": true
   },
   {
@@ -120,7 +120,7 @@
    "detail": "فایل قبلی دستنخورده، فایل جدید با نام -2 ذخیره شد",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:20",
+   "at": "2026-11-26T21:28:34",
    "real": true
   },
   {
@@ -129,7 +129,7 @@
    "detail": "APK واقعی امضاشده + تشخیص دستکاری",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:21",
+   "at": "2026-11-26T21:28:35",
    "real": true
   },
   {
@@ -138,7 +138,7 @@
    "detail": "12 ماژول موجود بدون خطا وارد شدند",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:21",
+   "at": "2026-11-26T21:28:35",
    "real": true
   },
   {
@@ -147,7 +147,7 @@
    "detail": "نبود gh → SKIP (نه PASS)",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:21",
+   "at": "2026-11-26T21:28:36",
    "real": true
   },
   {
@@ -156,7 +156,7 @@
    "detail": "شکست probe خارجی → SKIP (نه PASS)",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:21",
+   "at": "2026-11-26T21:28:36",
    "real": true
   },
   {
@@ -165,7 +165,7 @@
    "detail": "نبود APK → ok=False (نه موفقیت)",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:21",
+   "at": "2026-11-26T21:28:36",
    "real": true
   },
   {
@@ -174,7 +174,7 @@
    "detail": "SKIP→NOT_TESTED، FAIL→FAIL، BLOCKED→BLOCKED،全部 PASS→PASS",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:21",
+   "at": "2026-11-26T21:28:36",
    "real": true
   },
   {
@@ -183,7 +183,7 @@
    "detail": "status=partial, verification=NOT TESTED — موفقیت کامل ثبت نشد",
    "evidence": null,
    "required": true,
-   "at": "2026-11-23T08:14:24",
+   "at": "2026-11-26T21:28:38",
    "real": true
   }
  ]

@@ -1,0 +1,15 @@
+PASS  1 intent فارسی                                 مثبت/منفی/توضیحی — ۴ مورد
+PASS  2 تشخیص نوع بر اساس ساختار نه نام              پوشهٔ web-name→android و android-name→web
+PASS  3 امنیت مسیر                                   سه مسیر ناامن رد شد
+PASS  4 جلوگیری از فایل محرمانه/کتاب                 blocked=2; public-block=1
+PASS  5 تشخیص مخزن عمومی GitHub (واقعی)              PUBLIC تشخیص داده شد (خواندن واقعی، بدون تغییر)
+PASS  6 تشخیص تعارض محلی/آنلاین                      behind=1 — push متوقف، بدون pull/force
+PASS  7 ثبت وpush واقعیgit + تطابقhead               head محلی و remote یکسان: 281d3683de
+PASS  8 شکست ساخت/امضا صادقانه                       stage=signing-key — صادقانه ناموفق
+PASS  9 قطع ارتباط GitHub                            push ناموفق صادقانه: ارسال به GitHub ناموفق: fatal: '/data/data/com.termux/files/usr/tmp/opencode/does-not-exi
+PASS  10 اجرای دوباره بدون ثبت تکراری                second run: reused_record=True, commits=0, downloads reused
+PASS  11 جلوگیری از جایگزینی فایل                    فایل قبلی دستنخورده، فایل جدید با نام -2 ذخیره شد
+PASS  12 اعتبارسنجی APK + امضا                       APK واقعی امضاشده + تشخیص دستکاری
+PASS  13 عدم خرابی ماژولهای موجود                    12 ماژول موجود بدون خطا وارد شدند
+
+RESULTS: 13/13 passed → /data/data/com.termux/files/home/AI-Factory/docs/test-reports/smart-release/test-results.json

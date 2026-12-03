@@ -1,0 +1,143 @@
+{
+ "ok": true,
+ "project": "teacher-android",
+ "project_root": "/data/data/com.termux/files/home/AI-Factory/projects/teacher-android",
+ "display_name": "معلم من",
+ "type": {
+  "kind": "android",
+  "declared": "android-app",
+  "evidence": [
+   "AndroidManifest.xml/java",
+   "meta.json.type=android-app"
+  ],
+  "confidence": "بالا",
+  "note": "تشخیص بر اساس ساختار واقعی فایلها، نه نام پوشه"
+ },
+ "version": "1.1.0",
+ "tools": {
+  "ok": true,
+  "tools": {
+   "java": "/data/data/com.termux/files/usr/bin/java",
+   "javac": "/data/data/com.termux/files/usr/bin/javac",
+   "aapt2": "/data/data/com.termux/files/usr/bin/aapt2",
+   "d8": "/data/data/com.termux/files/usr/bin/d8",
+   "apksigner": "/data/data/com.termux/files/usr/bin/apksigner",
+   "android_jar": "/data/data/com.termux/files/home/android-sdk-termux/platforms/android-35/android.jar",
+   "bundletool": "/data/data/com.termux/files/home/android-sdk-termux/bundletool.jar"
+  },
+  "notes": []
+ },
+ "build_method": "core.engines.android.AndroidEngine.build(sign=True)",
+ "test_method": "ENGINE verify_artifacts (badging + classes.dex + apksigner)",
+ "signing_key_present": true,
+ "deliver_to": "/data/data/com.termux/files/home/storage/downloads",
+ "git": {
+  "repo": true,
+  "status": "ok",
+  "root": "/data/data/com.termux/files/home/AI-Factory",
+  "branch": "main",
+  "head": "fe35e94335cf6d8bd1aa955b8fb3a435ea1eebeb",
+  "remote": "",
+  "remote_info": {
+   "raw_present": false,
+   "host": "",
+   "repo": "",
+   "url": ""
+  },
+  "github": {
+   "available": false,
+   "public": null,
+   "note": "مخزن GitHub شناسایی نشد"
+  },
+  "public": null,
+  "ahead": 0,
+  "behind": 0,
+  "upstream": false,
+  "changed": [
+   {
+    "status": "M",
+    "path": ".gitignore"
+   },
+   {
+    "status": "M",
+    "path": "agents/README.md"
+   },
+   {
+    "status": "M",
+    "path": "agents/builder.json"
+   },
+   {
+    "status": "M",
+    "path": "core/engines/android.py"
+   },
+   {
+    "status": "M",
+    "path": "core/release.py"
+   },
+   {
+    "status": "M",
+    "path": "core/server.py"
+   },
+   {
+    "status": "??",
+    "path": "agents/releaser.json"
+   },
+   {
+    "status": "??",
+    "path": "core/git_sync.py"
+   },
+   {
+    "status": "??",
+    "path": "core/smart_release.py"
+   },
+   {
+    "status": "??",
+    "path": "docs/SMART_RELEASE-FINAL-REPORT.md"
+   },
+   {
+    "status": "??",
+    "path": "docs/SMART_RELEASE.md"
+   },
+   {
+    "status": "??",
+    "path": "docs/test-reports/smart-release/"
+   },
+   {
+    "status": "??",
+    "path": "scripts/ai-factory-smart-release"
+   },
+   {
+    "status": "??",
+    "path": "scripts/ai-factory-test-smart-release"
+   }
+  ],
+  "changed_count": 14,
+  "project_is_repo_root": false,
+  "inside_ai_factory_root": true,
+  "note": "مخزن ریشهٔ AI Factory است — ارسال از این سطح ممنوع است"
+ },
+ "security": {
+  "ok": true,
+  "critical": 0,
+  "warnings": 0,
+  "scanned": 78
+ },
+ "risks": [],
+ "requires_confirm": false,
+ "detected_intent": {
+  "is_release": true,
+  "score": 17,
+  "signals": [
+   "نسخه[ٔ\\s]*(نهایی|نهایی\\s*را)|آخرین\\s*نسخه[ٔ\\s]*(سالم|نهایی)",
+   "دانلودها|دانلود\\s*کن|پوشه[ٔ\\s]*دانلود|Downloads",
+   "\\bgit\\b|گیت",
+   "\\bgithub\\b|گیت\\s*هاب|گیت هاب",
+   "بررسی\\s*کن.*(بساز|نسخه)|چک\\s*کن.*(بساز|نسخه)"
+  ],
+  "wants_git": true,
+  "wants_download": true,
+  "wants_build": true,
+  "advice_only": false,
+  "note": "درخواست انتشار نهایی شناسایی شد"
+ }
+}

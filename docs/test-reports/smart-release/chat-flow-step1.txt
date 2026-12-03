@@ -1,0 +1,2 @@
+برای پروژه «sr25-chat-ce54f8» مخزن Git اختصاصی وجود ندارد. میخواهی مخزن خصوصی با نام پیشنهادی «sr25-chat-ce54f8» در حساب mahditak-coder بسازم و پروژه را به آن متصل کنم؟
+confirm_token: d0wpdudwQPR9yJW-b1QeX0j5

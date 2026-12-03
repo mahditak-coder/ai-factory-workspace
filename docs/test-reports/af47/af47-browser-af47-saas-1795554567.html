@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>سامانه مدیریت سوابق مشتریان</title>
+<style>
+  :root{--bg:#f4f6fb;--card:#fff;--ink:#1c2434;--muted:#667085;--line:#e3e8f0;--brand:#3457d5;--brand2:#2743aa;--ok:#147d52;--err:#c03434;--warn:#a15c00}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:Tahoma,"Segoe UI",Arial,sans-serif;font-size:14px;line-height:1.7}
+  header{background:linear-gradient(120deg,var(--brand),#6d5ae0);color:#fff;padding:18px 0;box-shadow:0 2px 10px #1c243422}
+  .wrap{max-width:1080px;margin:0 auto;padding:0 18px}
+  header h1{margin:0;font-size:20px}
+  header p{margin:2px 0 0;opacity:.9;font-size:13px}
+  main{padding:24px 0 60px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:18px;align-items:start}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;box-shadow:0 4px 16px #1c24340d}
+  .card h2{margin:0 0 12px;font-size:16px}
+  label{display:block;margin:10px 0 4px;color:var(--muted);font-size:13px}
+  input,textarea,select,button{font-family:inherit;font-size:14px}
+  input,textarea,select{width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:9px;background:#fff;color:var(--ink)}
+  textarea{min-height:74px;resize:vertical}
+  input:focus,textarea:focus,select:focus{outline:2px solid #3457d533;border-color:var(--brand)}
+  .row{display:flex;gap:10px;flex-wrap:wrap}
+  .row>*{flex:1;min-width:120px}
+  .actions{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+  button{border:0;border-radius:9px;padding:9px 16px;cursor:pointer;background:var(--brand);color:#fff;font-weight:bold}
+  button:hover{background:var(--brand2)}
+  button.ghost{background:#eef2fb;color:var(--brand)}
+  button.danger{background:#fdecec;color:var(--err)}
+  button.tiny{padding:5px 10px;font-size:12px}
+  button:disabled{opacity:.55;cursor:not-allowed}
+  .msg{padding:10px 12px;border-radius:9px;margin:10px 0;font-size:13px}
+  .msg.ok{background:#e7f7ef;color:var(--ok)}
+  .msg.err{background:#fdecec;color:var(--err)}
+  .msg.info{background:#eef2fb;color:var(--brand)}
+  .hidden{display:none!important}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{text-align:right;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--muted);font-weight:normal}
+  .badge{display:inline-block;padding:2px 8px;border-radius:20px;background:#eef2fb;color:var(--brand);font-size:12px}
+  .badge.admin{background:#fff3e0;color:var(--warn)}
+  .who{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .who strong{font-size:15px}
+  .foot{color:var(--muted);font-size:12px;margin-top:18px}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1>سامانه مدیریت سوابق مشتریان</h1>
+    <p>ثبت نام و ورود امن، مدیریت سوابق شخصی و پنل مدیریت کاربران</p>
+  </div>
+</header>
+<main class="wrap">
+
+  <section id="authCard" class="card">
+    <h2>ورود یا ثبت نام</h2>
+    <div id="authMsg"></div>
+    <div class="row">
+      <div>
+        <label for="authUsername">نام کاربری</label>
+        <input id="authUsername" autocomplete="username" maxlength="32" placeholder="مثال: customer_1">
+      </div>
+      <div>
+        <label for="authPassword">گذرواژه</label>
+        <input id="authPassword" type="password" autocomplete="current-password" maxlength="128" placeholder="حداقل ۸ نویسه">
+      </div>
+    </div>
+    <div class="actions">
+      <button id="btnLogin">ورود</button>
+      <button id="btnRegister" class="ghost">ثبت نام</button>
+    </div>
+  </section>
+
+  <section id="appArea" class="hidden">
+    <div class="card" style="margin-bottom:18px">
+      <div class="who">
+        <strong id="whoText">کاربر</strong>
+        <span id="roleBadge" class="badge">کاربر</span>
+        <span style="flex:1"></span>
+        <button id="btnLogout" class="ghost">خروج</button>
+      </div>
+    </div>
+
+    <div class="grid">
+      <section class="card">
+        <h2 id="formTitle">افزودن مشتری</h2>
+        <div id="recordMsg"></div>
+        <input id="recordId" type="hidden">
+        <label for="fTitle">نام مشتری *</label>
+        <input id="fTitle" maxlength="120" placeholder="نام یا عنوان مشتری">
+        <div class="row">
+          <div>
+            <label for="fCompany">شرکت</label>
+            <input id="fCompany" maxlength="120" placeholder="نام شرکت">
+          </div>
+          <div>
+            <label for="fPhone">تلفن</label>
+            <input id="fPhone" maxlength="30" placeholder="09123456789">
+          </div>
+        </div>
+        <label for="fEmail">رایانامه</label>
+        <input id="fEmail" maxlength="160" placeholder="name@example.com">
+        <label for="fNotes">یادداشت</label>
+        <textarea id="fNotes" maxlength="2000" placeholder="توضیحات مربوط به مشتری"></textarea>
+        <div class="actions">
+          <button id="btnSave">ذخیره سوابق</button>
+          <button id="btnReset" class="ghost">پاک کردن فرم</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>سوابق من</h2>
+        <div id="listMsg"></div>
+        <table>
+          <thead><tr><th>مشتری</th><th>شرکت</th><th>رایانامه</th><th>ویرایش</th><th>حذف</th></tr></thead>
+          <tbody id="recordRows"><tr><td colspan="5">در حال بارگذاری</td></tr></tbody>
+        </table>
+      </section>
+    </div>
+
+    <section id="adminArea" class="card hidden" style="margin-top:18px">
+      <h2>پنل مدیریت کاربران</h2>
+      <div id="adminMsg"></div>
+      <table>
+        <thead><tr><th>نام کاربری</th><th>نقش</th><th>تاریخ ثبت نام</th><th>تغییر نقش</th><th>حذف</th></tr></thead>
+        <tbody id="userRows"><tr><td colspan="5">در حال بارگذاری</td></tr></tbody>
+      </table>
+      <p class="foot">دسترسی به این بخش فقط برای نقش ادمین امکانپذیر است و روی سرور بررسی میشود.</p>
+    </section>
+  </section>
+</main>
+
+<script>
+(function(){
+  "use strict";
+  var state={csrf:"",me:null,records:[],users:[]};
+
+  function $(id){return document.getElementById(id);}
+  function esc(v){return String(v===null||v===undefined?"":v).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+  function msg(el,text,kind){el.innerHTML=text?'<div class="msg '+kind+'">'+esc(text)+"</div>":"";}
+
+  function api(path,options){
+    options=options||{};
+    var init={method:options.method||"GET",headers:{},credentials:"same-origin"};
+    init.headers["Accept"]="application/json";
+    if(options.body!==undefined){init.headers["Content-Type"]="application/json";init.body=JSON.stringify(options.body);}
+    if(init.method!=="GET"&&state.csrf){init.headers["X-CSRF-Token"]=state.csrf;}
+    return fetch(path,init).then(function(res){
+      return res.text().then(function(raw){
+        var data={};
+        try{data=raw?JSON.parse(raw):{};}catch(e){throw new Error("پاسخ نامعتبر از سرور");}
+        if(!res.ok){
+          var error=data.error||{};
+          var text=error.message||"خطای سرور ("+res.status+")";
+          if(error.fields){var parts=[];Object.keys(error.fields).forEach(function(k){parts.push(k+": "+error.fields[k]);});if(parts.length){text+=" — "+parts.join("، ");}}
+          var err=new Error(text);err.status=res.status;err.data=data;throw err;
+        }
+        return data;
+      });
+    });
+  }
+
+  function loadCsrf(){return api("/api/csrf").then(function(d){state.csrf=d.csrf_token||"";});}
+
+  function loadMe(){
+    return api("/api/me").then(function(d){
+      state.me=d.user||null;
+      if(state.me){
+        $("authCard").classList.add("hidden");
+        $("appArea").classList.remove("hidden");
+        $("whoText").textContent="خوش آمدید، "+state.me.username;
+        var isAdmin=state.me.role==="admin";
+        $("roleBadge").textContent=isAdmin?"مدیر (ادمین)":"کاربر";
+        $("roleBadge").className=isAdmin?"badge admin":"badge";
+        $("adminArea").classList.toggle("hidden",!isAdmin);
+        if(isAdmin){return loadUsers();}
+      }else{
+        $("authCard").classList.remove("hidden");
+        $("appArea").classList.add("hidden");
+      }
+      return null;
+    });
+  }
+
+  function loadRecords(){
+    return api("/api/records").then(function(d){
+      state.records=d.records||[];
+      var body=$("recordRows");
+      if(!state.records.length){body.innerHTML='<tr><td colspan="5">هیچ سابقهای ثبت نشده است</td></tr>';return;}
+      body.innerHTML=state.records.map(function(r){
+        return "<tr><td>"+esc(r.title)+"</td><td>"+esc(r.company)+"</td><td>"+esc(r.email)+"</td>"+
+          '<td><button class="ghost tiny" data-edit="'+esc(r.id)+'">ویرایش</button></td>'+
+          '<td><button class="danger tiny" data-del="'+esc(r.id)+'">حذف</button></td></tr>';
+      }).join("");
+      msg($("listMsg"),"","");
+    }).catch(function(e){msg($("listMsg"),e.message,"err");});
+  }
+
+  function loadUsers(){
+    return api("/api/admin/users").then(function(d){
+      state.users=d.users||[];
+      var body=$("userRows");
+      if(!state.users.length){body.innerHTML='<tr><td colspan="5">کاربری یافت نشد</td></tr>';return;}
+      body.innerHTML=state.users.map(function(u){
+        var next=u.role==="admin"?"user":"admin";
+        return "<tr><td>"+esc(u.username)+"</td><td>"+esc(u.role==="admin"?"مدیر":"کاربر")+"</td><td>"+esc(u.created_at)+"</td>"+
+          '<td><button class="tiny" data-role="'+esc(u.id)+'" data-next="'+esc(next)+'">'+(u.role==="admin"?"تبدیل به کاربر":"تبدیل به مدیر")+"</button></td>"+
+          '<td><button class="danger tiny" data-udel="'+esc(u.id)+'">حذف</button></td></tr>';
+      }).join("");
+      msg($("adminMsg"),"","");
+    }).catch(function(e){msg($("adminMsg"),e.message,"err");});
+  }
+
+  function resetForm(){
+    $("recordId").value="";$("fTitle").value="";$("fCompany").value="";$("fPhone").value="";$("fEmail").value="";$("fNotes").value="";
+    $("formTitle").textContent="افزودن مشتری";$("btnSave").textContent="ذخیره سوابق";
+  }
+
+  function payload(){
+    return {title:$("fTitle").value,company:$("fCompany").value,phone:$("fPhone").value,email:$("fEmail").value,notes:$("fNotes").value};
+  }
+
+  function doRegister(){
+    msg($("authMsg"),"","");
+    api("/api/register",{method:"POST",body:{username:$("authUsername").value,password:$("authPassword").value}})
+      .then(function(){return api("/api/login",{method:"POST",body:{username:$("authUsername").value,password:$("authPassword").value}});})
+      .then(function(){return loadMe();})
+      .then(function(){return loadRecords();})
+      .then(function(){msg($("authMsg"),"ثبت نام و ورود با موفقیت انجام شد.","ok");})
+      .catch(function(e){msg($("authMsg"),e.message,"err");});
+  }
+
+  function doLogin(){
+    msg($("authMsg"),"","");
+    api("/api/login",{method:"POST",body:{username:$("authUsername").value,password:$("authPassword").value}})
+      .then(function(){return loadMe();})
+      .then(function(){return loadRecords();})
+      .then(function(){msg($("authMsg"),"ورود موفقیتآمیز بود.","ok");})
+      .catch(function(e){msg($("authMsg"),e.message,"err");});
+  }
+
+  function doLogout(){
+    api("/api/logout",{method:"POST"}).then(function(){return loadMe();}).catch(function(e){msg($("listMsg"),e.message,"err");});
+  }
+
+  function saveRecord(){
+    msg($("recordMsg"),"","");
+    var id=$("recordId").value;
+    var path=id?"/api/records/"+encodeURIComponent(id):"/api/records";
+    api(path,{method:id?"PUT":"POST",body:payload()})
+      .then(function(){resetForm();return loadRecords();})
+      .then(function(){msg($("recordMsg"),id?"سوابق بهروز شد.":"سوابق جدید ثبت شد.","ok");})
+      .catch(function(e){msg($("recordMsg"),e.message,"err");});
+  }
+
+  function startEdit(record){
+    $("recordId").value=record.id;$("fTitle").value=record.title||"";$("fCompany").value=record.company||"";
+    $("fPhone").value=record.phone||"";$("fEmail").value=record.email||"";$("fNotes").value=record.notes||"";
+    $("formTitle").textContent="ویرایش مشتری";$("btnSave").textContent="بهروزرسانی سوابق";$("fTitle").focus();
+  }
+
+  $("btnRegister").addEventListener("click",doRegister);
+  $("btnLogin").addEventListener("click",doLogin);
+  $("btnLogout").addEventListener("click",doLogout);
+  $("btnSave").addEventListener("click",saveRecord);
+  $("btnReset").addEventListener("click",resetForm);
+  $("recordRows").addEventListener("click",function(e){
+    var edit=e.target.getAttribute("data-edit"),del=e.target.getAttribute("data-del");
+    if(edit){var found=state.records.filter(function(r){return String(r.id)===edit;})[0];if(found){startEdit(found);}return;}
+    if(del){
+      api("/api/records/"+encodeURIComponent(del),{method:"DELETE"})
+        .then(function(){return loadRecords();})
+        .then(function(){msg($("recordMsg"),"سوابق حذف شد.","ok");})
+        .catch(function(err){msg($("listMsg"),err.message,"err");});
+    }
+  });
+  $("userRows").addEventListener("click",function(e){
+    var role=e.target.getAttribute("data-role"),del=e.target.getAttribute("data-udel");
+    if(role){
+      api("/api/admin/users/"+encodeURIComponent(role),{method:"PUT",body:{role:e.target.getAttribute("data-next")}})
+        .then(function(){return loadUsers();})
+        .then(function(){msg($("adminMsg"),"نقش کاربر بهروز شد.","ok");})
+        .catch(function(err){msg($("adminMsg"),err.message,"err");});
+      return;
+    }
+    if(del){
+      api("/api/admin/users/"+encodeURIComponent(del),{method:"DELETE"})
+        .then(function(){return loadUsers();})
+        .then(function(){msg($("adminMsg"),"کاربر حذف شد.","ok");})
+        .catch(function(err){msg($("adminMsg"),err.message,"err");});
+    }
+  });
+
+  loadCsrf().then(loadMe).then(function(){if(state.me){return loadRecords();}}).catch(function(e){msg($("authMsg"),e.message,"err");});
+})();
+</script>
+
+
+</body></html>
