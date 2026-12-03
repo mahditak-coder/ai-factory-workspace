@@ -13,3 +13,11 @@ Engine Selection → Environment → Build/Package → Sign → Artifact Verific
 **محدودیت صریح:** `zipalign` در محیط موجود نیست و ادعای اجرای آن نمیشود (تراز توسط `ziputil` داخلی). **هیچ دستگاهreal متصل به adb نیست** → نصب/اجرایreal روی گوشی **NOT TESTED** است؛ `apksigner verify`، `aapt2 dump badging`، classes.dex و محتوای Assetها واقعاً بررسی شدهاند. کنترل لمس/WebGL/GLB در APK فقط از طریق کد و داراییهای بستهشده قابل اثبات است، نه اجرایreal دستگاه.
 
 **نمونهها:** Web App، بازی 2D سهمرحلهای و بازی 3D Three.js/GLB، هر سه در مسیر شواهد ایزوله ساخته و امضا شدند.
+
+
+## رفع اشکالاتreal فاز پنجم (bugfix)
+
+- منبع محلی ناموجود (`favicon.ico`) اکنون 404real برگردانده میشود؛ هرگز به شبکه سپرده نمیشود.
+- `onReceivedError` فقط خطای صفحهٔ اصلی را سراسری نشان میدهد؛ خطاهای فرعی در `Log.w("AIFactoryWebView", ...)` ثبت میشوند.
+- Overlay بازی 2D توسط `.overlay[hidden]{display:none}` واقعاً مخفی میشود و وضعیتها `MENU/PLAYING/PAUSED/WON/LOST` صریحاند.
+- وضعیت Runtime به `DEVICE_CONNECTED / APK_INSTALLED / ACTIVITY_LAUNCHED / WEBVIEW_PAGE_LOADED / JS_EXECUTED / INTERACTION_VERIFIED` تفکیک شد؛ اتصال ADB بهتنهایی PASS محسوب نمیشود.
