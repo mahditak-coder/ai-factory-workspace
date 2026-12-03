@@ -991,6 +991,54 @@ if ($("#teamRun")) {
   $("#teamRefresh").addEventListener("click", function () { loadTeam(); loadTeamStatus(); });
 }
 
+/* ---------------- central QA ---------------- */
+async function loadQA() {
+  const project = $("#qaProject").value;
+  if (!project) return;
+  try {
+    const s = await api("/api/qa/status?project=" + encodeURIComponent(project));
+    const g = s.gate || {};
+    msg("#qaGate", "Quality Gate: " + (g.status || "—") + " · ایراد باز: " +
+      (g.open_defects || 0) + " · تست ناموفق: " + (g.failed_checks || []).length,
+      g.status === "PASS" ? "ok" : "bad");
+    const last = (s.runs || [])[s.runs.length - 1];
+    const ck = (last && last.checks) || {};
+    $("#qaChecks").innerHTML = Object.keys(ck).map(function (k) {
+      return '<div class="kv"><span>' + esc(ck[k].title || k) + '</span><span class="badge ' +
+        (ck[k].status === "PASS" ? "b-ok" : "b-bad") + '">' + esc(ck[k].status) +
+        ' · ' + (ck[k].duration_s || 0) + 's</span></div>';
+    }).join("");
+    $("#qaDefects").innerHTML = (s.defects || []).map(function (d) {
+      return '<div class="kv"><strong>' + esc(d.id) + '</strong><span>' + esc(d.severity) +
+        ' · ' + esc(d.status) + ' · ' + esc(d.owner) + '</span></div><div class="muted">' +
+        esc(d.title) + '</div>';
+    }).join("") || "ایراد ثبتشده وجود ندارد";
+    const shots = ((last && last.checks) || {}).browser &&
+      last.checks.browser.screenshots || [];
+    $("#qaShots").innerHTML = shots.map(function (x) {
+      return '<img alt="viewport ' + x.viewport + '" style="max-width:100%;height:auto" src="/api/qa/evidence?project=' +
+        encodeURIComponent(project) + '&name=' + encodeURIComponent(x.path.split('/').pop()) + '">';
+    }).join("");
+  } catch (e) { msg("#qaGate", "خطا: " + e.message, "bad"); }
+}
+async function runQA(auto) {
+  const project = $("#qaProject").value, type = $("#qaType").value;
+  if (!project) { msg("#qaGate", "پروژه لازم است", "bad"); return; }
+  msg("#qaGate", "در حال اجرای تستها …", "");
+  try {
+    await api("/api/qa/run", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ project, product_type: type, auto_fix: !!auto })
+    });
+  } catch (e) { msg("#qaGate", e.message, "bad"); }
+  await loadQA();
+}
+if ($("#qaRun")) {
+  $("#qaRun").addEventListener("click", function () { runQA(false); });
+  $("#qaAuto").addEventListener("click", function () { runQA(true); });
+  $("#qaProject").addEventListener("change", loadQA);
+}
+
 /* ---------------- refresh & init ---------------- */
 $("#btnRefresh").addEventListener("click", () => {
   loadProjects(); refreshProjectSelects(); loadSettings(); loadRuns();
@@ -1012,6 +1060,8 @@ $("#btnRefresh").addEventListener("click", () => {
       }).join("");
       await loadTeam();
       await loadTeamStatus();
+      $("#qaProject").innerHTML = $("#teamProject").innerHTML;
+      await loadQA();
     }
   } catch (e) {
     $("#projList").textContent = "خطا در راه‌اندازی: " + e.message;

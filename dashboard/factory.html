@@ -38,6 +38,7 @@
       <button data-t="deploy" class="tab">استقرار</button>
       <button data-t="settings" class="tab">تنظیمات</button>
       <button data-t="team" class="tab">تیم متخصصان</button>
+      <button data-t="qa" class="tab">کیفیت</button>
     </div>
   </details>
 </nav>
@@ -325,6 +326,28 @@
     </div>
     <div id="teamFlow" class="placeholder">—</div>
     <div id="teamResult" class="msg">—</div>
+  </div>
+</section>
+
+<!-- ================= کیفیت ================= -->
+<section class="tabcard" data-t="qa" hidden>
+  <div class="card">
+    <h2>سیستم QA مرکزی</h2>
+    <p class="muted">تست واقعی مرورگر، ممیزی بصری، فارسی/RTL، بازی، API، Python و APK. شواهد تصویری و وضعیت Gate واقعیاند.</p>
+    <div class="ws-row">
+      <label for="qaProject">پروژه</label><select id="qaProject"></select>
+      <select id="qaType"><option value="game2d">game2d</option><option value="game3d">game3d</option>
+      <option value="webpage">webpage</option><option value="api">api</option><option value="python">python</option></select>
+      <button id="qaRun" class="btn small">اجرای Test Plan</button>
+      <button id="qaAuto" class="btn small ghost">اجرا + اصلاح خودکار</button>
+    </div>
+    <div id="qaGate" class="msg">—</div>
+    <div id="qaChecks" class="placeholder">—</div>
+  </div>
+  <div class="card">
+    <h2>ایرادها و شواهد</h2>
+    <div id="qaDefects" class="placeholder">—</div>
+    <div id="qaShots" class="placeholder">—</div>
   </div>
 </section>
 
