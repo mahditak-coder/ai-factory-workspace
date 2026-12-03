@@ -1,4 +1,4 @@
-# ai-factory-test-workspace — regression tests for the v0.4.0 Workspace
+# ai-factory-test-workspace — regression tests for the v0.36.0 Workspace
 # (status engine, version single-source, tools panel, security)
 # Run: bash scripts/ai-factory-test-workspace
 set -u
@@ -34,7 +34,7 @@ curl() { command curl -b "$PANEL_COOKIES" -H "X-Panel-CSRF: $CSRF" "$@"; }
 
 echo "== 2) version from single source =="
 V=$(curl -fsS $URL/api/health | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])')
-check "/api/health version == 0.4.0" "0.4.0" "$V"
+check "/api/health version == 0.36.0" "0.36.0" "$V"
 if grep -rq "v0\.3\.1" "$DASH"; then
     FAIL=$((FAIL+1)); echo "❌ no hardcoded v0.3.1 in dashboard (found!)"
 else
