@@ -39,7 +39,10 @@ _lock = threading.RLock()
 _STORE = config.PROJECT_ROOT / "data" / "pipelines.json"
 
 WAIT_S = 480          # model turn ceiling (same as orchestrator TASK_TIMEOUT_S)
-FIX_MAX = 2           # fix cycles (same as orchestrator acceptance budget)
+# AF-32 — the old hard "3 attempts" rule is no longer the main stop signal.
+# Continuation is driven by real progress via agent_loop; this is the pipeline
+# safety ceiling (agent_loop has a secondary hard cap and a wall-clock budget).
+FIX_MAX = 6
 HISTORY_MAX = 100     # per-pipeline bounded event log (oldest evict)
 
 STAGES = ("plan", "generate", "deps", "test", "quality", "release", "deliver")
@@ -143,7 +146,41 @@ def _view(rec: dict) -> dict:
 
 # ------------------------------------------------------------------ create ----
 
-def create(project: str, goal: str, agent: str = "builder") -> dict:
+def _model_summary(project: str) -> dict:
+    """AF-39 — bounded Project Model facts attached to a pipeline record."""
+    try:
+        from core import project_snapshot
+        snap = project_snapshot.build(project)
+        sec = snap.get("sections") or {}
+        return {"status": snap.get("status"),
+                "entry": (sec.get("entry") or {}).get("path"),
+                "stack": (sec.get("stack") or {}).get("language"),
+                "commands": (sec.get("commands") or {}).get("items"),
+                "architecture_edges": len(((sec.get("architecture") or {})
+                                            .get("edges") or {}).get("value") or []),
+                "git": (sec.get("git") or {}).get("status"),
+                "environment": {k: (v or {}).get("value")
+                                for k, v in ((sec.get("environment") or {})
+                                             .get("capabilities") or {}).items()}}
+    except Exception:  # noqa: BLE001 — optional
+        return {"status": "unavailable"}
+
+
+def _code_impact(project: str, goal: str) -> dict:
+    try:
+        from core import project_snapshot
+        targets = project_snapshot.relevant_files(project, goal)
+        imp = project_snapshot.impact(project, targets, goal)
+        return {"targets": targets, "risk": (imp.get("risk") or {}).get("value"),
+                "direct": len((imp.get("direct") or {}).get("value") or []),
+                "tests": len((imp.get("tests") or {}).get("value") or []),
+                "status": imp.get("status")}
+    except Exception:  # noqa: BLE001
+        return {"status": "unavailable"}
+
+
+def create(project: str, goal: str, agent: str = "builder",
+           reasoning: str | None = None) -> dict:
     """Register ONE productization request. Real gates BEFORE any model
     turn: existing project, supported type, dangerous-request gate — the
     same security machinery the orchestrator uses."""
@@ -170,13 +207,17 @@ def create(project: str, goal: str, agent: str = "builder") -> dict:
         "agent": str(agent or "builder"), "type": ptype,
         "state": "queued", "stage": "plan", "done": {},
         "plan_text": None, "fix_cycles": 0, "turns": 0,
+        "project_model": _model_summary(project),
+        "meta": {"reasoning": reasoning} if reasoning else {},
+        "code_impact": _code_impact(project, goal),
         "error": None, "result": None, "task_id": None,
         "history": [], "created": _now(), "updated": _now(),
     }
     try:
         task = tasksmod.add_task(project, goal, agent=agent,
-                                 max_attempts=3, kind="pipeline",
-                                 meta={"pipeline_id": pid})
+                                 max_attempts=6, kind="pipeline",
+                                 meta={"pipeline_id": pid,
+                                       "reasoning": reasoning})
     except tasksmod.TaskError as exc:
         raise PipelineError(exc.status, exc.message)
     rec["task_id"] = task["id"]
@@ -202,28 +243,23 @@ def approve(pid: str, ok: bool) -> dict:
         if rec["state"] != "awaiting_approval":
             raise PipelineError(409,
                 "خط لوله در گیت تأیید نیست (وضعیت: %s)" % rec["state"])
+        tid = rec.get("task_id")
         if ok:
+            # Clear the hold BEFORE publishing approved state; a failure keeps
+            # the pipeline awaiting so approve() can be retried safely.
+            if tid:
+                tasksmod.set_hold(tid, None)
             rec["state"] = "approved"
             rec["stage"] = "generate"
             _ev(rec, "برنامه توسط کاربر تأیید شد — تولید آغاز می‌شود")
             _save(recs)
-            tid = rec.get("task_id")
-            if tid:
-                try:
-                    tasksmod.set_hold(tid, None)
-                except tasksmod.TaskError:
-                    pass
         else:
             rec["state"] = "rejected"
             rec["error"] = "برنامه توسط کاربر رد شد — تولید انجام نشد"
             _ev(rec, "برنامه رد شد — خط لوله به‌صورت نهایی بسته شد")
-            _save(recs)
-            tid = rec.get("task_id")
             if tid:
-                try:
-                    tasksmod.cancel_task(tid)
-                except tasksmod.TaskError:
-                    pass
+                tasksmod.cancel_task(tid)
+            _save(recs)
             from core import factory
             factory.append_history(rec["project"], "pipeline-rejected", pid)
     return _view(get(pid))
@@ -247,9 +283,16 @@ def execute(task: dict, worker_id: str) -> None:
                            "اجرای تکراری ممنوع" % p["state"], retry=False)
         return
     if p["state"] == "failed":
-        tasksmod.fail_task(tid, "خط لوله قبلاً شکست خورد: %s"
-                           % (p.get("error") or "")[:220], retry=False)
-        return
+        # AF-35 — an explicit task retry is a trusted resume signal: keep
+        # `done`/`stage` and continue instead of a permanent dead end.
+        task = tasksmod.get_task(tid)
+        if (task.get("meta") or {}).get("resume_failed"):
+            p = _persist(dict(p, state="running", error=None))
+            _ev(p, " resume صریح خط لولهٔ شکستخورده — مراحل سبز تکرار نمیشوند")
+        else:
+            tasksmod.fail_task(tid, "خط لوله قبلاً شکست خورد: %s"
+                               % (p.get("error") or "")[:220], retry=False)
+            return
     if p["state"] == "awaiting_approval":
         # safety net: never burn a claim while the gate is closed
         tasksmod.set_hold(tid, "approval")
@@ -318,7 +361,9 @@ def _run_stages(p: dict, tid: str) -> None:
         resp = factory.plan(project, p["goal"], agent=agent or None)
         p = _set(p, turns=int(p.get("turns") or 0) + 1)
         if not factory.wait_done(resp["session_id"], WAIT_S,
-                                 since_message_id=resp.get("message_id")):
+                                 since_message_id=resp.get("message_id"),
+                                 headless=True, project=project,
+                                 task_id=str(p.get("task_id") or "")):
             raise PipelineError(500, "برنامه‌ریزی مدل به مهلت رسید یا ناموفق بود")
         plan_text = factory.plan_text(project) or ""
         if not plan_text.strip():
@@ -349,10 +394,14 @@ def _run_stages(p: dict, tid: str) -> None:
     if "generate" not in p["done"]:
         resp = factory.generate(project, p["goal"],
                                 include_plan=p.get("plan_text"),
-                                agent=agent or None)
+                                agent=agent or None,
+                                reasoning=((p.get("meta") or {}).get("reasoning")
+                                           or None))
         p = _set(p, turns=int(p.get("turns") or 0) + 1, stage="generate")
         if not factory.wait_done(resp["session_id"], WAIT_S,
-                                 since_message_id=resp.get("message_id")):
+                                 since_message_id=resp.get("message_id"),
+                                 headless=True, project=project,
+                                 task_id=str(p.get("task_id") or "")):
             raise PipelineError(500, "تولید مدل به مهلت رسید یا ناموفق بود")
         p = _done(p, "generate", {"session": resp["session_id"][-12:]})
 
@@ -423,41 +472,97 @@ def _run_stages(p: dict, tid: str) -> None:
             p = _set(p, stage="fix", fix_cycles=cycles,
                      turns=int(p.get("turns") or 0) + 1)
             _ev(p, "دور اصلاح %d — سپردن به autofix موجود" % cycles)
+            # AF-32 — progress-based loop decision; REPLAN strategy reaches
+            # the model, ASK/STOP are honest terminal states.
+            strategy = None
+            try:
+                from core import agent_loop
+                dv = agent_loop.decide(
+                    project, str(p.get("task_id") or ""), p.get("goal") or "",
+                    rep, elapsed_s=time.time() - float(p.get("created") or time.time()),
+                    attempts=cycles, step="verify", max_attempts=FIX_MAX)
+                if dv.get("action") == "REPLAN":
+                    strategy = dv.get("strategy")
+                if dv.get("action") in ("STOP", "ASK") and not dv.get("success"):
+                    raise PipelineError(422,
+                        dv.get("question") or dv.get("reason") or
+                        "توقف صادقانه توسط حلقه عامل",
+                        result={"testrun": rep, "loop": dv, "cycles": cycles})
+            except PipelineError:
+                raise
+            except Exception as exc:  # noqa: BLE001 — never silently degrade
+                _ev(p, "loop-degraded: %s" % exc)
+                raise PipelineError(422, "تصمیم حلقهٔ تست ناموفق بود: %s" % exc,
+                                    result={"testrun": rep})
             from core import autofix
-            fx = autofix.run(project, agent=agent or None)
-            if fx.get("rolled_back"):
+            fx = autofix.run(project, agent=agent or None, strategy=strategy)
+            if fx.get("rolled_back") or fx.get("fix", {}).get("model_ok") is False:
+                rb_ok = (fx.get("rollback") or {}).get("ok")
                 raise PipelineError(422,
-                    "اصلاح خودکار rollback شد (دور %d) — نیازمند بازبینی انسانی"
-                    % cycles, result={"autofix_note": (fx.get("note") or "")[:220]})
+                    ("rollback %s (دور %d) — %s" %
+                     ("ناموفق؛ کارخانه در وضعیت ناپایدار است" if rb_ok is False
+                      else "انجام شد", cycles,
+                      (fx.get("note") or "")[:160])),
+                    result={"autofix_note": (fx.get("note") or "")[:220],
+                            "rollback_ok": rb_ok})
 
-    # ── 4) QUALITY GATE (existing AF-15 evaluation; definite errors block) ─
+    # ── 4) QUALITY GATE — AF-35: bounded loop, evidence-only, own budget ────
     from core import quality as qualitymod
     if "quality" not in p["done"]:
         p = _set(p, stage="quality")
         q = qualitymod.evaluate(project, boot=True)
-        if q.get("status") == "FAIL":
-            if cycles >= FIX_MAX:
+        quality_cycles = 0
+        while q.get("status") != "PASS":
+            status = str(q.get("status") or "")
+            if status != "FAIL":
+                raise PipelineError(422,
+                    "کیفیت قابل اثبات نیست (%s) — انتشار ممنوع" % status,
+                    result={"quality": q})
+            if quality_cycles >= FIX_MAX:
                 raise PipelineError(422, "کیفیت پس از سقف اصلاح FAIL است — "
                                     "نیازمند بازبینی انسانی", result={"quality": q})
-            cycles += 1
-            p = _set(p, stage="fix", fix_cycles=cycles,
+            quality_cycles += 1
+            p = _set(p, stage="fix", fix_cycles=int(p.get("fix_cycles") or 0) + 1,
                      turns=int(p.get("turns") or 0) + 1)
+            strategy = None
+            try:
+                from core import agent_loop
+                qrep = {"ran": bool((q.get("tests") or {}).get("ran")),
+                        "ok": False, "note": str(q.get("errors") or [])[:300]}
+                dv = agent_loop.decide(
+                    project, str(p.get("task_id") or ""), p.get("goal") or "",
+                    qrep, elapsed_s=time.time() - float(p.get("created") or time.time()),
+                    attempts=quality_cycles, step="quality", progress=True,
+                    max_attempts=FIX_MAX)
+                if dv.get("action") in ("STOP", "ASK") and not dv.get("success"):
+                    raise PipelineError(422,
+                        dv.get("question") or dv.get("reason") or
+                        "توقف صادقانه در مرحلهٔ کیفیت",
+                        result={"quality": q, "loop": dv})
+                if dv.get("action") == "REPLAN":
+                    strategy = dv.get("strategy")
+            except PipelineError:
+                raise
+            except Exception as exc:  # noqa: BLE001 — never silently skip
+                raise PipelineError(422,
+                    "تصمیم حلقهٔ کیفیت ناموفق بود: %s" % exc,
+                    result={"quality": q})
             from core import autofix
-            fx = autofix.run(project, agent=agent or None)
-            if fx.get("rolled_back"):
-                raise PipelineError(422, "اصلاح کیفیت rollback شد — "
-                                    "نیازمند بازبینی انسانی",
-                                    result={"autofix_note": (fx.get("note") or "")[:220]})
+            fx = autofix.run(project, agent=agent or None, strategy=strategy)
+            if fx.get("rolled_back") or fx.get("fix", {}).get("model_ok") is False:
+                rb_ok = (fx.get("rollback") or {}).get("ok")
+                raise PipelineError(422, "اصلاح کیفیت rollback %s — نیازمند بازبینی انسانی"
+                                    % ("ناموفق" if rb_ok is False else "انجام شد"),
+                                    result={"autofix_note": (fx.get("note") or "")[:220],
+                                            "rollback_ok": rb_ok})
             rep = factory.testrun_combined(project)
-            if rep.get("ran") and not rep.get("ok"):
-                raise PipelineError(422, "پس از اصلاح کیفیت، آزمون سرخ شد",
+            if not (rep.get("ran") and rep.get("ok")):
+                raise PipelineError(422, "پس از اصلاح کیفیت، آزمون سبز نشد",
                                     result={"testrun": rep})
             q = qualitymod.evaluate(project, boot=True)
-            if q.get("status") == "FAIL":
-                raise PipelineError(422, "کیفیت همچنان FAIL است",
-                                    result={"quality": q})
         p = _done(p, "quality", {"status": q.get("status"),
-                                 "warnings": len(q.get("warnings") or [])})
+                                 "warnings": len(q.get("warnings") or []),
+                                 "cycles": quality_cycles})
 
     # ── 5) RELEASE (existing pipeline; structural verify inside) ──────────
     from core import release as releasemod
@@ -474,9 +579,20 @@ def _run_stages(p: dict, tid: str) -> None:
                                  "sha256": (rel.get("sha256") or "")[:16],
                                  "_path": rel["path"]})
     else:
-        # resume: reuse the already-built release (never rebuild on resume)
-        rel = {"path": p["done"]["release"].get("_path") or "",
-               "files": p["done"]["release"].get("files")}
+        # resume: reuse the already-built release, but VERIFY its integrity
+        # against the recorded SHA before any delivery.
+        done_rel = p["done"]["release"]
+        rel = {"path": done_rel.get("_path") or "",
+               "files": done_rel.get("files"),
+               "version": done_rel.get("version"),
+               "sha256": done_rel.get("sha256")}
+        from core import action_gate as _ag
+        expected = done_rel.get("sha256") or ""
+        if expected:
+            g = _ag.gate_artifact(rel["path"], expected)
+            if g["status"] != "PASS":
+                raise PipelineError(422, "بستهٔrelease قبلی با هش ثبتشده مطابقت ندارد",
+                                    result={"verification": g})
 
     # ── 6) DELIVER — independent validation OUTSIDE the factory ───────────
     p = _set(p, stage="deliver")
@@ -550,7 +666,10 @@ def _run_stages_android(p: dict, tid: str) -> None:
         p = _set(p, stage="build")
         _ev(p, "ساخت APK بدون امضا — موتور اندروید (کامپایل واقعی = آزمون ساخت)")
         try:
-            build_rep = eng.build(project, {"kind": "apk", "sign": False}, alog)
+            build_rep = factory.android_build_repair(
+                project,
+                lambda: eng.build(project, {"kind": "apk", "sign": False}, alog),
+                agent=p.get("agent"))
         except EngineError as exc:
             raise PipelineError(exc.status, "ساخت اندروید ناموفق: " + exc.message,
                                 result={"steps": slog.steps[-40:]})
@@ -708,8 +827,10 @@ def _deliver_validate(p: dict, rel: dict) -> dict:
     bootlog = dest_root / "boot.log"
     import urllib.request, urllib.error
     with open(bootlog, "wb") as bl:
+        from core import boundary
         proc = subprocess.Popen(["sh", "run.sh"], cwd=str(pdir),
-                                env=dict(os.environ, PORT=str(port)),
+                                env=boundary.clean_env({"PORT": str(port),
+                                                        "AI_FACTORY_PORT": str(port)}),
                                 stdout=bl, stderr=subprocess.STDOUT)
         try:
             base = "http://127.0.0.1:%d" % port

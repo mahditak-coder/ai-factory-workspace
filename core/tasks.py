@@ -28,7 +28,7 @@ from core import paths
 _lock = threading.RLock()
 _STORE = config.PROJECT_ROOT / "data" / "tasks.json"
 
-_STATES = ("queued", "running", "done", "failed", "cancelled")
+_STATES = ("queued", "running", "done", "failed", "cancelled", "awaiting_user")
 
 
 class TaskError(Exception):
@@ -173,6 +173,28 @@ def claim_next(worker_id: str) -> dict | None:
     return None
 
 
+def claim_task(task_id: str, worker_id: str) -> dict:
+    """Atomically claim a SPECIFIC queued task (Phase 10 reliability).
+
+    Direct Workspace execution paths need a task id before any model/tool side
+    effect; claim_next() cannot target a freshly created task deterministically.
+    """
+    with _lock:
+        items = _load()
+        t = _get(items, str(task_id or ""))
+        if t is None:
+            raise TaskError(404, "وظیفه یافت نشد: " + str(task_id))
+        if t.get("state") != "queued" or t.get("hold"):
+            raise TaskError(409, "وظیفه قابل ادعا نیست: " + t.get("state", ""))
+        t["state"] = "running"
+        t["claimed_by"] = str(worker_id or "workspace")
+        t["attempts"] = int(t.get("attempts") or 0) + 1
+        t["started"] = _now()
+        t["updated"] = _now()
+        _save(items)
+        return dict(t)
+
+
 def set_hold(task_id: str, hold: str | None) -> dict:
     """AF-18 — pause/unpause a task at a human gate. A held task stays
     `queued` but is skipped by claim_next until the hold is cleared."""
@@ -213,10 +235,14 @@ def finish_task(task_id: str, result: dict | None = None) -> dict:
         t = _get(tasks, task_id)
         if not t:
             raise TaskError(404, "وظیفه یافت نشد: " + task_id)
+        # AF-35 — terminal cancellation must never be overwritten by a
+        # worker that was already running when the user cancelled.
+        if t["state"] in ("done", "cancelled"):
+            return t
         t["state"] = "done"
         t["result"] = result or {}
         t["error"] = None
-        t["finished"] = t["updated"] = _now()
+        t["finished"] = _now()
         _save(tasks)
         return t
 
@@ -229,6 +255,9 @@ def fail_task(task_id: str, error: str, retry: bool = True,
         t = _get(tasks, task_id)
         if not t:
             raise TaskError(404, "وظیفه یافت نشد: " + task_id)
+        # A terminal task cannot be resurrected by a late worker exception.
+        if t["state"] in ("done", "cancelled"):
+            return t
         t["error"] = str(error or "")[:800]
         t["updated"] = _now()
         if result is not None:
@@ -238,7 +267,7 @@ def fail_task(task_id: str, error: str, retry: bool = True,
             t["claimed_by"] = None
         else:
             t["state"] = "failed"
-            t["finished"] = t["updated"] = _now()
+            t["finished"] = _now()
         _save(tasks)
         return t
 
@@ -253,7 +282,7 @@ def cancel_task(task_id: str) -> dict:
             raise TaskError(409, "وظیفه در وضعیت پایانی است")
         t["state"] = "cancelled"
         t["claimed_by"] = None
-        t["finished"] = t["updated"] = _now()
+        t["finished"] = _now()
         _save(tasks)
         return t
 
@@ -272,9 +301,101 @@ def retry_task(task_id: str) -> dict:
         t["state"] = "queued"
         t["claimed_by"] = None
         t["error"] = None
+        t["result"] = None
+        if t["state"] == "queued":
+            t["finished"] = None
+        t["hold"] = None
+        # A trusted manual retry is allowed to resume a pipeline that was
+        # previously marked failed, keeping its completed `done` stages.
+        meta = dict(t.get("meta") or {})
+        meta["resume_failed"] = True
+        t["meta"] = meta
         t["updated"] = _now()
         _save(tasks)
         return t
+
+
+def ask_task(task_id: str, question: str, options: list, token: str,
+             decision: str = "", context: dict | None = None) -> dict:
+    """AF-36 — park a task on a real human decision (ASK/CONFIRM).
+
+    A one-shot confirmation token from core.confirmations is stored on the
+    task; only answer_task with that exact, unexpired token can resume it.
+    """
+    with _lock:
+        tasks = _load()
+        t = _get(tasks, task_id)
+        if not t:
+            raise TaskError(404, "وظیفه یافت نشد: " + task_id)
+        if t["state"] in ("done", "failed", "cancelled"):
+            raise TaskError(409, "وظیفه در وضعیت پایانی است")
+        t["state"] = "awaiting_user"
+        t["claimed_by"] = None
+        t["hold"] = None
+        t["error"] = None
+        if t["state"] == "queued":
+            t["finished"] = None
+        t["ask_answer"] = None       # a previous answer never applies to a new ASK
+        t["ask"] = {"question": str(question)[:600],
+                    "options": [str(x)[:120] for x in (options or [])][:6],
+                    "token": str(token), "decision": str(decision),
+                    "context": context or {}, "created": _now()}
+        t["updated"] = _now()
+        _save(tasks)
+        return t
+
+
+def answer_task(task_id: str, token: str, answer: str) -> dict:
+    """Resume an awaiting task ONLY with its valid one-shot token."""
+    from core import confirmations
+    from core.confirmations import ConfirmError
+    with _lock:
+        tasks = _load()
+        t = _get(tasks, task_id)
+        if not t or t.get("state") != "awaiting_user":
+            raise TaskError(409, "وظیفه در انتظار سؤال نیست")
+        ask = t.get("ask") or {}
+        if not token or token != ask.get("token"):
+            raise TaskError(403, "توکن پاسخ نامعتبر است")
+        try:
+            confirmations.consume(token)
+        except ConfirmError as exc:
+            raise TaskError(exc.status, exc.message)
+        t["state"] = "queued"
+        t["claimed_by"] = None
+        t["hold"] = None
+        t["ask_answer"] = str(answer)[:600]
+        t["ask"]["answered"] = _now()
+        t["updated"] = _now()
+        _save(tasks)
+        return t
+
+
+def archive_asks(task_ids: list[str], note: str = "") -> dict:
+    """AF-54 — mark old/orphan ASKs as archived WITHOUT deleting any data.
+
+    The task record, question, token and context stay intact; only a
+    non-destructive metadata flag is added so the active decision center can
+    stay calm. No task is answered or resumed here.
+    """
+    ids = {str(x) for x in (task_ids or []) if str(x)}
+    with _lock:
+        tasks = _load()
+        changed = []
+        for t in tasks:
+            if t.get("id") not in ids:
+                continue
+            ask = t.get("ask")
+            if not isinstance(ask, dict):
+                continue
+            ask["archived"] = True
+            ask["archived_at"] = _now()
+            if note:
+                ask["archive_note"] = str(note)[:200]
+            changed.append(t["id"])
+        if changed:
+            _save(tasks)
+    return {"archived": changed, "count": len(changed)}
 
 
 def recover_orphans() -> list[dict]:
@@ -290,9 +411,13 @@ def recover_orphans() -> list[dict]:
                     t["error"] = "بازیابی پس از ری‌استارت (وظیفهٔ نیمه‌تمام)"
                 else:
                     t["state"] = "failed"
-                    t["finished"] = t["updated"] = _now()
+                    t["finished"] = _now()
                     t["error"] = "پس از ری‌استارت؛ سقف تلاش پر بود"
                 t["claimed_by"] = None
+                t["hold"] = None
+                t["result"] = None
+                if t["state"] == "queued":
+                    t["finished"] = None
                 t["updated"] = _now()
                 out.append(t)
         if out:
@@ -313,6 +438,8 @@ def stats() -> dict:
 def _iso_view(t: dict) -> dict:
     """Human-facing copy with ISO timestamps (never mutate the store)."""
     v = dict(t)
+    if isinstance(v.get("ask"), dict):
+        v["ask"] = {k: x for k, x in v["ask"].items() if k != "token"}
     for k in ("created", "started", "finished", "updated"):
         v[k] = _iso(t.get(k))
     return v
