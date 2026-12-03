@@ -745,6 +745,8 @@ class Handler(BaseHTTPRequestHandler):
             # AF-03: موتور اندروید + Release Center
             elif route == "/api/engine/build":
                 self._api_engine_build()
+            elif route == "/api/engine/apk":
+                self._api_engine_apk()
             elif route == "/api/factory/android/build":
                 self._api_android_build()
             elif route == "/api/smart-release/plan":
@@ -2149,6 +2151,24 @@ class Handler(BaseHTTPRequestHandler):
         if not report.get("ok"):
             self._error(report.get("status_code", 502),
                         str(report.get("error") or "engine-build-failed"))
+            return
+        self._json({"ok": True, **report})
+
+    def _api_engine_apk(self) -> None:
+        from core.engines import build as engbuild
+        data = self._read_json()
+        if data is None:
+            self._error(400, "invalid JSON body")
+            return
+        source = str(data.get("source_project", "")).strip()
+        wrapper = str(data.get("wrapper_project", "")).strip()
+        ptype = str(data.get("product_type", "")).strip()
+        if not all((_Name.match(source), _Name.match(wrapper), ptype)):
+            self._error(400, "invalid packaging request")
+            return
+        report = engbuild.run_apk_pipeline(source, wrapper, ptype, data)
+        if not report.get("ok"):
+            self._error(502, "android-packaging-failed")
             return
         self._json({"ok": True, **report})
 

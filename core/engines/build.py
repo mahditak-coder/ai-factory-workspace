@@ -49,3 +49,65 @@ def run(project: str, product_type: str, opts: dict | None = None) -> dict:
         report["error"] = type(exc).__name__ + ": " + str(exc)[:300]
     report["steps"] = log.steps
     return report
+
+
+def run_apk_pipeline(source_project: str, wrapper_project: str,
+                     product_type: str, opts: dict | None = None) -> dict:
+    """Single ordered Web/Game → signed APK path using the existing registry.
+
+    Stages: selection → planning → build/package/sign → verify → runtime.
+    A failed stage stops the chain; runtime device status is never faked.
+    """
+    opts = dict(opts or {})
+    log = common.RunLog()
+    stages: list[dict] = []
+    report = {"ok": False, "project": source_project, "wrapper": wrapper_project,
+              "product_type": product_type, "stages": stages, "run_id": None,
+              "git_sha": None, "sha256": None, "apk": None}
+
+    def stage(name, fn):
+        try:
+            result = fn()
+            stages.append({"stage": name, "status": "PASS", "result": result})
+            return result
+        except Exception as exc:  # noqa: BLE001 - honest per-stage failure
+            stages.append({"stage": name, "status": "FAIL",
+                           "error": type(exc).__name__ + ": " + str(exc)[:300]})
+            raise
+
+    try:
+        eng = stage("engine-selection", lambda: __import__(
+            "core.engines.registry", fromlist=["get_engine"]).get_engine("web-apk"))
+        av = stage("environment-availability", eng.available)
+        if not av.get("ok"):
+            stages.append({"stage": "environment-availability",
+                           "status": "BLOCKED", "error": av.get("notes")})
+            return report
+        stage("planning", lambda: paths.project_dir(source_project))
+        stage("wrapper-init", lambda: (common.config.PROJECTS_DIR /
+                                       wrapper_project).mkdir(parents=True, exist_ok=True))
+        opts.update({"source_project": source_project,
+                     "product_type": product_type})
+        built = stage("build-package-sign", lambda: eng.build(
+            wrapper_project, opts, log))
+        report["run_id"] = built.get("run_id")
+        report["git_sha"] = built.get("git_sha")
+        report["apk"] = built.get("apk")
+        report["sha256"] = built.get("sha256")
+        verified = stage("artifact-verification", lambda: eng.verify_artifacts(
+            Path(built["output_dir"]), log, built))
+        if not verified.get("ok"):
+            stages.append({"stage": "artifact-verification", "status": "FAIL",
+                           "error": verified.get("problems")})
+            return report
+        runtime = stage("install-runtime-verification", lambda: eng.run(
+            wrapper_project, {"report": built}, log))
+        stages.append({"stage": "device-runtime",
+                       "status": runtime.get("status", "NOT TESTED"),
+                       "reason": runtime.get("reason", "")})
+        report["runtime"] = runtime
+        report["ok"] = bool(built.get("ok") and verified.get("ok"))
+    except Exception:
+        pass
+    report["steps"] = log.steps
+    return report
