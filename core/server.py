@@ -576,6 +576,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._api_factory_version_get(q)
             elif route == "/api/cloudflare/status":
                 self._api_cloudflare_status()
+            elif route == "/api/team/specialists":
+                self._api_team_specialists()
+            elif route == "/api/team/workflow":
+                self._api_team_workflow()
             # AF-03: موتور اندروید + Release Center
             elif route == "/api/engines":
                 self._api_engines_list()
@@ -765,6 +769,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._api_android_release_state()
             elif route == "/api/factory/android/store-requirements":
                 self._api_android_store_req_save()
+            elif route == "/api/team/run":
+                self._api_team_run()
             elif route == "/api/cloudflare/credentials":
                 self._api_cloudflare_save()
             elif route == "/api/cloudflare/delete":
@@ -1150,6 +1156,38 @@ class Handler(BaseHTTPRequestHandler):
         from core import tasks as tasksmod
         tasksmod.finish_task(task["id"], {"ok": bool(result.get("ok"))})
         self._json({"ok": True, "task_id": task["id"], **result})
+
+    # ---- Specialist team (single collaboration workflow) ---------------
+    def _api_team_specialists(self) -> None:
+        from core import specialist_team as team
+        self._json({"ok": True, "specialists": team.profiles(),
+                    "workflow": team.workflow(), "provider": team.provider_status()})
+
+    def _api_team_workflow(self) -> None:
+        from core import specialist_team as team
+        project = str(self._query().get("project") or "").strip()
+        if not _Name.match(project):
+            self._error(400, "پروژه نامعتبر")
+            return
+        self._json({"ok": True, **team.status(project)})
+
+    def _api_team_run(self) -> None:
+        from core import specialist_team as team
+        data = self._read_json()
+        if data is None:
+            self._error(400, "invalid JSON body")
+            return
+        project = str(data.get("project", "")).strip()
+        goal = str(data.get("goal", "")).strip()
+        if not _Name.match(project) or not goal:
+            self._error(400, "پروژه یا هدف نامعتبر")
+            return
+        report = team.run_workflow(project, goal)
+        if not report.get("ok"):
+            self._error(412, "team-workflow-blocked: %s" % (
+                report.get("violations") or report.get("release", {}).get("reason", "")))
+            return
+        self._json({"ok": True, **report})
 
     # ---- Cloudflare Workers AI (independent of OpenCode) ----------------
     def _api_cloudflare_status(self) -> None:

@@ -248,6 +248,37 @@ EXTRA_ROLES: tuple[SpecialistRole, ...] = (
         ("بدون کلید جاسازیشده",), ("software-architect",)),
 )
 
+# Phase 06 — roles required for the real collaboration workflow (additive).
+EXTRA_ROLES += (
+    SpecialistRole(
+        "market-researcher", "تحلیلگر بازار", "تحلیل مخاطب، رقبا و فرصتهایreal",
+        ("goal", "product-brief.md"),
+        ("audience", "competitors", "market-gap", "risk", "monetisation"),
+        ("project:read",),
+        (ArtifactSpec("spec/market-research.md", "md",
+                      ("## Audience", "## Competitors", "## Opportunity", "## Risks")),),
+        ("تحلیل مستند و قابل استناد (منبعreal در صورت موجود بودن)",),
+        ("product-architect",)),
+    SpecialistRole(
+        "independent-critic", "منتقد مستقل", "ارزیابی بدون وابستگی به توسعهدهنده",
+        ("goal", "product-brief.md", "artifacts"),
+        ("gap-analysis", "issue-ranking", "ui-ux-critique", "release-blocker"),
+        ("project:read",),
+        (ArtifactSpec("spec/critical-review.md", "md",
+                      ("## Verdict", "## Issues", "## Evidence")),),
+        ("ایرادها با شماره و شاهد واقعی؛ تأیید صرف.report سازنده ممنوع",),
+        ("developer",), ("*",)),
+    SpecialistRole(
+        "level-designer", "طراح مراحل بازی", "مراحل، منحنی سختی و پاداش",
+        ("game-design.md", "art-direction.md"),
+        ("levels", "difficulty-curve", "rewards", "playability"),
+        ("project:read",),
+        (ArtifactSpec("spec/level-design.md", "md",
+                      ("## Levels", "## Difficulty", "## Rewards")),),
+        ("هر مرحله قابل بازی و دارای معیارreal",),
+        ("game-designer",), ("game", "game2d", "game3d")),
+)
+
 _ALL = {r.id: r for r in ROLES}
 _ALL.update({r.id: r for r in EXTRA_ROLES})
 _BY_ID = {r.id: r for r in ROLES}   # original DAG stays exactly as before
