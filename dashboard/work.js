@@ -633,7 +633,7 @@ function openEvents() {
   if (!sessionId) return;
   const es = new EventSource("/api/oc/events?session=" + encodeURIComponent(sessionId));
   S.es = es;
-  es.onopen = () => { loadPendingPermissions(); };
+  es.onopen = () => { loadPendingPermissions(); loadOCInteractions(); };
   es.onmessage = (ev) => {
     let evt = null;
     try { evt = JSON.parse(ev.data); } catch { return; }
@@ -664,7 +664,8 @@ function onConnectionLost() {
       recoverOk();
       S.lastActivity = st.updated || S.lastActivity;
       await loadPendingPermissions();
-      if (pendingPermissions.size) {
+      await loadOCInteractions();
+      if (pendingPermissions.size || ocItems.length) {
         setStatus("permission", { detail: "مجوز معلق بازیابی شد" });
         return;
       }
@@ -998,6 +999,7 @@ function appendModelText(t, evt, isDelta) {
 
 /* ═══════════════════ permissions (AF-56) ═══════════════════ */
 let pendingPermissions = new Map();     // rid -> request, scoped to current session
+let ocItems = [];                        // unified OpenCode permission/form items
 
 function hidePerm() {
   const el = $("#permBar");
@@ -1045,7 +1047,7 @@ function renderPermissions() {
         <button type="button" class="btn small danger" data-d="reject">رد</button>
       </div><div class="af-msg"></div></div>`;
   }).join("");
-  bar.hidden = false;
+  bar.hidden = true;   // unified interaction centre owns the UI
   setStatus("permission", { detail: "منتظر تأیید مجوز توسط شماست" });
   bar.querySelectorAll(".af-perm button").forEach((b) => b.addEventListener("click", async () => {
     const wrap = b.closest(".af-perm");
@@ -1474,6 +1476,7 @@ function resetSessionContext() {
   window.AF_PERM_SIG = "";
   window.AF_LAST_SSE_ID = 0;
   S.pendingPermissions = [];
+  ocItems = [];
   renderChat();
 }
 
@@ -1610,6 +1613,83 @@ async function loadReasoning() {
   }
 }
 
+async function loadOCInteractions() {
+  if (!sessionId) { ocItems = []; renderOCInteractions(); return; }
+  try {
+    window.AF_OC_CAPS = (await api("/api/oc/capabilities")).capabilities || null;
+  } catch (_) { /* capabilities are informational only */ }
+  try {
+    const q = "?session=" + encodeURIComponent(sessionId) +
+      (project ? "&project=" + encodeURIComponent(project) : "");
+    const r = await api("/api/oc/interactions" + q);
+    ocItems = (r.items || []).filter((x) => x.session_id === sessionId);
+    if (ocItems.length) setStatus("permission", { detail: "درخواستreal OpenCode منتظر پاسخ است" });
+  } catch (_) { /* retry on next poll; never fake success */ }
+  renderOCInteractions();
+}
+
+function renderOCInteractions() {
+  const box = $("#interactList");
+  if (!box) return;
+  box.querySelectorAll(".oc-item").forEach((n) => n.remove());
+  if (!ocItems.length) return;
+  const wrap = document.createElement("div");
+  wrap.className = "oc-wrap";
+  wrap.innerHTML = ocItems.map((x) => {
+    const label = x.kind === "permission" ? "مجوز OpenCode" :
+      x.kind === "form" ? "پرسش OpenCode" : "سؤال";
+    const opts = (x.options || []).map((o) =>
+      `<button type="button" class="btn small ghost oc-opt" data-v="${esc(o)}">${esc(o)}</button>`).join(" ");
+    const actions = x.kind === "permission" ?
+      `<button type="button" class="btn small oc-dec" data-d="once">اجازه یکبار</button>` +
+      `<button type="button" class="btn small oc-dec" data-d="always">همیشه</button>` +
+      `<button type="button" class="btn small danger oc-dec" data-d="reject">رد</button>` :
+      `<input class="oc-answer" placeholder="پاسخ متنی" dir="auto">` +
+      `<button type="button" class="btn small primary oc-send">ارسال پاسخ</button>`;
+    return `<div class="af-decision oc-item ${esc(x.kind)}" data-id="${esc(x.id)}">
+      <div class="ask-head"><strong>${esc(label)}</strong>
+        <span class="af-chip">${esc(x.request_id || "")}</span>
+        <span class="af-chip">${esc(x.session_id || "").slice(0, 12)}</span></div>
+      <div class="ask-q">${esc(x.text || x.action || "")}</div>
+      ${x.resource || x.agent ? `<div class="ask-why">${esc(x.resource || "")} ${esc(x.agent || "")}</div>` : ""}
+      <div class="af-actions ask-actions">${opts}${actions}</div>
+      <div class="ask-msg af-muted"></div></div>`;
+  }).join("");
+  box.prepend(wrap);
+  wrap.querySelectorAll(".oc-opt").forEach((b) => b.addEventListener("click", () => {
+    const item = b.closest(".oc-item");
+    const input = item.querySelector(".oc-answer");
+    if (input) input.value = b.dataset.v || "";
+  }));
+  wrap.querySelectorAll(".oc-dec").forEach((b) => b.addEventListener("click", async () => {
+    await ocReply(b.closest(".oc-item"), { decision: b.dataset.d });
+  }));
+  wrap.querySelectorAll(".oc-send").forEach((b) => b.addEventListener("click", async () => {
+    const item = b.closest(".oc-item");
+    const value = item.querySelector(".oc-answer").value.trim();
+    if (!value) { item.querySelector(".ask-msg").textContent = "پاسخ لازم است"; return; }
+    const first = (item.querySelector(".oc-opt") || {}).dataset;
+    const key = first && first.v ? first.v : "answer";
+    await ocReply(item, { answers: { [key]: value } });
+  }));
+}
+
+async function ocReply(item, payload) {
+  const msg = item.querySelector(".ask-msg");
+  msg.textContent = "در حال ارسال…";
+  try {
+    const r = await api("/api/oc/interaction/reply", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(Object.assign({ id: item.dataset.id,
+        session_id: sessionId }, payload))
+    });
+    msg.textContent = "پاسخ توسط OpenCode تأیید شد ✓";
+    ocItems = ocItems.filter((x) => x.id !== item.dataset.id);
+    renderOCInteractions();
+    if (r.item && r.item.kind === "permission") pendingPermissions.delete(r.item.request_id);
+  } catch (e) { msg.textContent = "خطا: " + e.message; }
+}
+
 function renderInteractions(payload) {
   const box = $("#interactList");
   const all = (payload && payload.items) || [];
@@ -1626,6 +1706,7 @@ function renderInteractions(payload) {
   box.innerHTML = open.map(card).join("") +
     (scoped.length > open.length ? `<details class="af-history"><summary>تاریخچهٔ تصمیمها (${scoped.length - open.length})</summary>${scoped.filter(x=>!x.active).map(card).join("")}</details>` : "");
   bindAskActions(box);
+  renderOCInteractions();
 }
 
 function card(a) {
@@ -1726,4 +1807,7 @@ function openInteractions() {
 })();
 /* periodic safety re-check of opencode connection */
 setInterval(() => { if (!document.hidden) checkOc().catch(() => {}); }, 30_000);
-setInterval(() => { if (!document.hidden && sessionId) loadPendingPermissions(); }, 5000);
+setInterval(() => { if (!document.hidden && sessionId) { loadPendingPermissions(); loadOCInteractions(); } }, 5000);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && sessionId) { loadPendingPermissions(); loadOCInteractions(); }
+});
