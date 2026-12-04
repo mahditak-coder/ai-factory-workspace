@@ -39,6 +39,7 @@
       <button data-t="settings" class="tab">تنظیمات</button>
       <button data-t="team" class="tab">تیم متخصصان</button>
       <button data-t="qa" class="tab">کیفیت</button>
+      <button data-t="release" class="tab">انتشار</button>
     </div>
   </details>
 </nav>
@@ -348,6 +349,46 @@
     <h2>ایرادها و شواهد</h2>
     <div id="qaDefects" class="placeholder">—</div>
     <div id="qaShots" class="placeholder">—</div>
+  </div>
+</section>
+
+<!-- ================= انتشار ================= -->
+<section class="tabcard" data-t="release" hidden>
+  <div class="card">
+    <h2>استودیوی انتشار</h2>
+    <p class="muted">نسخه، Build، Artifact، QA Gate، انتشار و بازگشت —全部 از API واقعی Factory.</p>
+    <div class="ws-row">
+      <label for="relProduct">محصول</label><input id="relProduct" type="text" maxlength="64" dir="ltr" placeholder="product-id">
+      <label for="relType">نوع</label><select id="relType"><option value="webpage">webpage</option>
+      <option value="game2d">game2d</option><option value="game3d">game3d</option>
+      <option value="api">api</option><option value="python">python</option></select>
+      <button id="relRefresh" class="btn small ghost">تازهسازی</button>
+    </div>
+    <div id="relSummary" class="msg">—</div>
+    <div id="relVersions" class="placeholder">—</div>
+  </div>
+  <div class="card">
+    <h2>نسخه و Build</h2>
+    <div class="ws-row">
+      <input id="relVersion" type="text" dir="ltr" maxlength="32" placeholder="1.0.0">
+      <input id="relReason" type="text" maxlength="200" placeholder="دلیل تغییر نسخه">
+      <button id="relSetVersion" class="btn small">ثبت نسخه</button>
+      <button id="relBuild" class="btn small ghost">Build + Artifact</button>
+    </div>
+    <div id="relArtifacts" class="placeholder">—</div>
+  </div>
+  <div class="card">
+    <h2>انتشار و بازگشت</h2>
+    <div class="ws-row">
+      <input id="relId" type="text" dir="ltr" maxlength="40" placeholder="release-id">
+      <input id="relTarget" type="text" dir="ltr" maxlength="40" placeholder="target release-id">
+      <button id="relRC" class="btn small">ساخت RC</button>
+      <button id="relStable" class="btn small ghost">تأیید Stable</button>
+      <button id="relRollback" class="btn small danger">بازگشت</button>
+      <button id="relPublish" class="btn small ghost">انتشار خارجی</button>
+    </div>
+    <div id="relResult" class="msg">—</div>
+    <div id="relHistory" class="placeholder">—</div>
   </div>
 </section>
 

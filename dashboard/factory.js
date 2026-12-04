@@ -1039,6 +1039,64 @@ if ($("#qaRun")) {
   $("#qaProject").addEventListener("change", loadQA);
 }
 
+/* ---------------- release studio ---------------- */
+async function loadRelease() {
+  const product = $("#relProduct").value.trim();
+  if (!product) return;
+  try {
+    const d = await api("/api/release/status?product=" + encodeURIComponent(product));
+    msg("#relSummary", "نسخه " + esc(d.version) + " · چرخه " + esc(d.lifecycle) +
+      " · " + (d.artifacts || []).length + " Artifact · " + (d.releases || []).length + " Release", "ok");
+    $("#relVersions").innerHTML = (d.versions || []).map(v =>
+      '<div class="kv"><strong>' + esc(v.version) + '</strong><span>' + esc(v.change_type) +
+      ' · ' + esc((v.git_sha || "").slice(0, 8)) + '</span></div><div class="muted">' +
+      esc(v.reason) + '</div>').join("") || "نسخهای ثبت نشده است";
+    $("#relArtifacts").innerHTML = (d.artifacts || []).map(a =>
+      '<div class="kv"><span>' + esc(a.path) + '</span><span class="badge ' +
+      (a.validation === "PASS" ? "b-ok" : "b-bad") + '">' + esc(a.validation) +
+      '</span></div><div class="muted">' + esc((a.sha256 || "").slice(0, 16)) +
+      ' · ' + (a.bytes || 0) + 'B · QA: ' + esc(a.qa) + '</div>').join("") || "Artifactای وجود ندارد";
+    $("#relHistory").innerHTML = (d.history || []).map(h =>
+      '<div class="kv"><span>' + esc(h.event) + '</span><span>' + esc(h.version || h.id || "") + '</span></div>').join("");
+    $("#relVersion").value = d.version;
+  } catch (e) { msg("#relSummary", "خطا: " + e.message, "bad"); }
+}
+async function releaseCall(path, body, target) {
+  const product = $("#relProduct").value.trim();
+  if (!product) { msg(target, "محصول لازم است", "bad"); return; }
+  try {
+    const r = await api(path, { method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(Object.assign({ product }, body)) });
+    msg(target, "انجام شد — " + ((r.release_notes || r.reason || r.id || r.version || "ok")).toString().slice(0, 120), "ok");
+  } catch (e) { msg(target, e.message, "bad"); }
+  await loadRelease();
+}
+if ($("#relBuild")) {
+  $("#relProduct").addEventListener("change", loadRelease);
+  $("#relRefresh").addEventListener("click", loadRelease);
+  $("#relSetVersion").addEventListener("click", () => releaseCall("/api/release/version", {
+    version: $("#relVersion").value.trim(), reason: $("#relReason").value.trim()
+  }, "#relResult"));
+  $("#relBuild").addEventListener("click", () => releaseCall("/api/release/build", {
+    product_type: $("#relType").value, version: $("#relVersion").value.trim()
+  }, "#relResult"));
+  $("#relRC").addEventListener("click", () => releaseCall("/api/release/rc", {
+    version: $("#relVersion").value.trim()
+  }, "#relResult"));
+  $("#relStable").addEventListener("click", () => releaseCall("/api/release/stable", {
+    release_id: $("#relId").value.trim(), reason: $("#relReason").value.trim(),
+    owner: "panel-operator"
+  }, "#relResult"));
+  $("#relRollback").addEventListener("click", () => releaseCall("/api/release/rollback", {
+    release_id: $("#relId").value.trim(), target_id: $("#relTarget").value.trim(),
+    reason: $("#relReason").value.trim()
+  }, "#relResult"));
+  $("#relPublish").addEventListener("click", () => releaseCall("/api/release/publish", {
+    release_id: $("#relId").value.trim()
+  }, "#relResult"));
+}
+
 /* ---------------- refresh & init ---------------- */
 $("#btnRefresh").addEventListener("click", () => {
   loadProjects(); refreshProjectSelects(); loadSettings(); loadRuns();
@@ -1062,6 +1120,7 @@ $("#btnRefresh").addEventListener("click", () => {
       await loadTeamStatus();
       $("#qaProject").innerHTML = $("#teamProject").innerHTML;
       await loadQA();
+      await loadRelease();
     }
   } catch (e) {
     $("#projList").textContent = "خطا در راه‌اندازی: " + e.message;
