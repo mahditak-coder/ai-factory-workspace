@@ -891,6 +891,71 @@ def start_permission_watch(ttl_s: float | None = None) -> None:
     threading.Thread(target=loop, daemon=True, name="af-permission-watch").start()
 
 
+# Phase Fix — real event vocabulary verified against installed OpenCode 2.2.6
+# (binary strings + /api/event). question.* is NOT present in this version.
+INTERACTION_EVENTS = frozenset({
+    "permission.asked", "permission.replied", "permission.rejected",
+    "form.created", "form.replied", "form.cancelled",
+})
+FORM_REPLY_PATH = "/api/session/{session}/form/{form}/reply"
+FORM_LIST_PATH = "/api/session/{session}/form"
+PERMISSION_LIST_PATH = "/api/session/{session}/permission"
+
+
+def _nested(mapping, path):
+    cur = mapping
+    for key in path:
+        if not isinstance(cur, dict):
+            return None
+        cur = cur.get(key)
+    return cur
+
+
+def normalize_event(evt):
+    """Return a normalised, session-scoped event or None (no session guessing)."""
+    if not isinstance(evt, dict):
+        return None
+    etype = str(evt.get("type") or "")
+    if not (etype.startswith("session.") or etype.startswith("permission.") or
+            etype.startswith("form.") or etype.startswith("question.")):
+        return None
+    if etype.startswith("question."):
+        # Verified: OpenCode 2.2.6 emits no question.* events at all.
+        return None
+    data = evt.get("data") if isinstance(evt.get("data"), dict) else {}
+    sid = ""
+    for path in (("sessionID",), ("request", "sessionID"),
+                 ("properties", "sessionID"), ("form", "sessionID"),
+                 ("part", "sessionID")):
+        value = _nested(data, path)
+        if value:
+            sid = str(value); break
+    if not sid:
+        value = _nested(evt, ("sessionID",))
+        if value:
+            sid = str(value)
+    if not sid or "/" in sid:
+        return None
+    project = ""
+    for path in (("projectID",), ("request", "projectID"),
+                 ("properties", "projectID")):
+        value = _nested(data, path)
+        if value:
+            project = str(value); break
+    request_id = ""
+    for path in (("id",), ("requestID",), ("request", "id"),
+                 ("form", "id"), ("formID",)):
+        value = _nested(data, path)
+        if value:
+            request_id = str(value); break
+    kind = ("permission" if etype.startswith("permission.") else
+            "form" if etype.startswith("form.") else
+            "question" if etype.startswith("question.") else "session")
+    return {"type": etype, "kind": kind, "sessionID": sid,
+            "projectID": project, "requestID": request_id,
+            "data": data, "interaction": etype in INTERACTION_EVENTS}
+
+
 def permission_event_data(evt: dict) -> dict | None:
     """Return a flat permission-request payload if the event carries one."""
     if "permission" not in str(evt.get("type", "")):

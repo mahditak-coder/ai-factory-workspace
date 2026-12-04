@@ -508,6 +508,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._api_oc_events(q)
             elif route == "/api/oc/permissions":
                 self._api_oc_permissions(q)
+            elif route == "/api/oc/interactions":
+                self._api_oc_interactions(q)
+            elif route == "/api/oc/capabilities":
+                self._api_oc_capabilities()
             elif route == "/api/factory/projects":
                 self._json({"ok": True, "projects": _factory_list()})
             elif route == "/api/agents":
@@ -648,6 +652,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._api_oc_interrupt()
             elif route == "/api/oc/permission":
                 self._api_oc_permission_reply()
+            elif route == "/api/oc/interaction/reply":
+                self._api_oc_interaction_reply()
             elif route == "/api/agents":
                 self._api_agents_create()
             elif route == "/api/agents/update":
@@ -1073,13 +1079,16 @@ class Handler(BaseHTTPRequestHandler):
                                 except ValueError:
                                     continue
                                 etype = str(evt.get("type") or "")
-                                # permission.* is NOT session.* in real OpenCode.
-                                if not (etype.startswith("session.") or
-                                        etype.startswith("permission.")):
+                                norm = opencode_bridge.normalize_event(evt)
+                                if norm is None or norm["sessionID"] != session:
                                     continue
-                                data = evt.get("data") or {}
-                                if data.get("sessionID") != session:
-                                    continue
+                                data = norm["data"]
+                                try:
+                                    from core import oc_interactions
+                                    oc_interactions.record_event(evt, event_project)
+                                except Exception:  # noqa: BLE001
+                                    log.warning("interaction event record failed",
+                                                exc_info=True)
                                 # AF-29 — record REAL tool/permission/outcome
                                 # events before they reach the browser.
                                 if (evt["type"] in opencode_bridge.OBSERVED_EVENTS
@@ -1096,6 +1105,10 @@ class Handler(BaseHTTPRequestHandler):
                                 perm = opencode_bridge.permission_event_data(evt)
                                 if perm is not None:
                                     keep["permission"] = perm
+                                if norm["kind"] == "form":
+                                    keep["form"] = {"id": norm["requestID"],
+                                                    "data": data.get("form") or data}
+                                keep["kind"] = norm["kind"]
                                 seq = _SSE_RING.publish(
                                     session, event_project, keep)
                                 body = ("id: %d\ndata: %s\n\n" % (
@@ -1366,6 +1379,60 @@ class Handler(BaseHTTPRequestHandler):
                 report.get("violations") or report.get("release", {}).get("reason", "")))
             return
         self._json({"ok": True, **report})
+
+    # ---- Unified OpenCode interactions (SSE + API recovery) -------------
+    def _api_oc_interactions(self) -> None:
+        from core import oc_interactions as oi
+        q = self._query()
+        session = str(q.get("session") or "").strip()
+        project = str(q.get("project") or "").strip()
+        if not session.startswith("ses_") or "/" in session:
+            self._error(400, "bad session id")
+            return
+        oi.fetch_pending(session, project)   # real REST recovery on every open
+        items = oi.pending(project or None, session)
+        self._json({"ok": True, "items": items, "count": len(items),
+                    "capabilities": oi.capabilities()})
+
+    def _api_oc_capabilities(self) -> None:
+        from core import oc_interactions as oi
+        self._json({"ok": True, **oi.capabilities()})
+
+    def _api_oc_interaction_reply(self) -> None:
+        from core import oc_interactions as oi
+        data = self._read_json() or {}
+        item_id = str(data.get("id") or "").strip()
+        kind = str(data.get("kind") or "").strip()
+        item = oi.get(item_id)
+        if item is None:
+            self._error(404, "درخواست یافت نشد")
+            return
+        if item["session_id"] != str(data.get("session_id") or item["session_id"]):
+            self._error(403, "نشست نامعتبر")
+            return
+        if kind == "permission" or item["kind"] == "permission":
+            decision = str(data.get("decision") or "").strip()
+            if decision not in ("once", "always", "reject"):
+                self._error(400, "decision must be once/always/reject")
+                return
+            result = oi.reply_permission(item_id, decision,
+                                         str(data.get("message") or ""))
+        elif kind == "form" or item["kind"] == "form":
+            answers = data.get("answers")
+            if not isinstance(answers, dict):
+                self._error(400, "answers must be an object")
+                return
+            result = oi.reply_form(item_id, answers)
+        else:
+            result = {"ok": False, "status": "BLOCKED",
+                      "error": "unsupported-interaction-kind"}
+        if result.get("status") == "BLOCKED":
+            self._error(501, result.get("error", "unsupported"))
+            return
+        if not result.get("ok"):
+            self._error(502, result.get("error", "reply-failed"))
+            return
+        self._json({"ok": True, "item": result["item"]})
 
     # ---- Cloudflare Workers AI (independent of OpenCode) ----------------
     def _api_cloudflare_status(self) -> None:
