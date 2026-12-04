@@ -27,20 +27,52 @@ MAX_FIX_CYCLES = 2
 # run in parallel. A task id is unique so `developer` can be called twice
 # (build, then bounded fix) without mixing histories.
 WORKFLOW: tuple[dict, ...] = (
+    {"id": "game-director", "role": "game-director", "deps": (), "group": 0},
     {"id": "product-architect", "role": "product-architect", "deps": (), "group": 0},
-    {"id": "market-research", "role": "market-researcher", "deps": ("product-architect",), "group": 1},
-    {"id": "software-architect", "role": "software-architect", "deps": ("product-architect",), "group": 1},
-    {"id": "ui-ux", "role": "ui-ux-designer", "deps": ("software-architect",), "group": 2},
-    {"id": "visual-artist", "role": "visual-artist", "deps": ("software-architect",), "group": 2},
-    {"id": "game-designer", "role": "game-designer", "deps": ("software-architect",), "group": 2},
+    {"id": "game-designer", "role": "game-designer", "deps": ("game-director", "product-architect"), "group": 1},
+    {"id": "market-research", "role": "market-researcher", "deps": ("game-director",), "group": 1},
+    {"id": "software-architect", "role": "software-architect", "deps": ("game-designer",), "group": 2},
+    {"id": "combat-design", "role": "combat-designer", "deps": ("game-designer",), "group": 2},
+    {"id": "art-direction", "role": "art-director", "deps": ("game-designer",), "group": 2},
+    {"id": "ui-ux", "role": "ui-ux-designer", "deps": ("software-architect",), "group": 3},
+    {"id": "visual-artist", "role": "visual-artist", "deps": ("art-direction",), "group": 3},
+    {"id": "character-artist", "role": "character-artist", "deps": ("art-direction",), "group": 3},
+    {"id": "environment-artist", "role": "environment-artist", "deps": ("art-direction",), "group": 3},
+    {"id": "technical-artist", "role": "technical-artist", "deps": ("art-direction", "software-architect"), "group": 3},
     {"id": "sound-designer", "role": "audio-designer", "deps": ("game-designer",), "group": 3},
-    {"id": "developer", "role": "developer", "deps": ("ui-ux", "visual-artist", "game-designer", "sound-designer"), "group": 4},
-    {"id": "critic", "role": "independent-critic", "deps": ("developer",), "independent": True, "group": 5},
-    {"id": "developer-fix", "role": "developer", "deps": ("critic",), "group": 6, "conditional": "issues"},
-    {"id": "qa", "role": "qa-engineer", "deps": ("developer", "developer-fix"), "group": 7},
-    {"id": "final-review", "role": "independent-critic", "deps": ("qa",), "independent": True, "group": 8},
-    {"id": "release", "role": "release-engineer", "deps": ("final-review",), "group": 9},
+    {"id": "animator", "role": "animator", "deps": ("character-artist",), "group": 4},
+    {"id": "vfx-artist", "role": "vfx-artist", "deps": ("combat-design", "technical-artist"), "group": 4},
+    {"id": "ai-programmer", "role": "ai-programmer", "deps": ("combat-design", "environment-artist"), "group": 4},
+    {"id": "gameplay-programmer", "role": "gameplay-programmer", "deps": ("animator", "ai-programmer", "vfx-artist"), "group": 5},
+    {"id": "developer", "role": "developer", "deps": ("ui-ux", "visual-artist", "sound-designer"), "group": 5},
+    {"id": "threejs-engineer", "role": "threejs-engineer", "deps": ("gameplay-programmer", "developer", "technical-artist"), "group": 6},
+    {"id": "android-engineer", "role": "android-engineer", "deps": ("threejs-engineer",), "group": 7},
+    {"id": "performance-specialist", "role": "performance-specialist", "deps": ("threejs-engineer", "vfx-artist"), "group": 7},
+    {"id": "critic", "role": "independent-critic", "deps": ("developer", "threejs-engineer"), "independent": True, "group": 8},
+    {"id": "developer-fix", "role": "developer", "deps": ("critic",), "group": 9, "conditional": "issues"},
+    {"id": "qa", "role": "qa-engineer", "deps": ("android-engineer", "performance-specialist", "developer", "developer-fix"), "group": 10},
+    {"id": "final-review", "role": "independent-critic", "deps": ("qa",), "independent": True, "group": 11},
+    {"id": "release", "role": "release-engineer", "deps": ("final-review",), "group": 12},
 )
+
+# Explicit reviewer + acceptance contract for every workflow role.
+REVIEWERS = {
+    "game-director": "independent-critic", "product-architect": "game-director",
+    "game-designer": "game-director", "market-researcher": "game-director",
+    "software-architect": "game-director", "combat-designer": "game-director",
+    "art-director": "game-director", "ui-ux-designer": "art-director",
+    "visual-artist": "art-director", "character-artist": "art-director",
+    "environment-artist": "art-director", "technical-artist": "software-architect",
+    "audio-designer": "game-director", "animator": "game-director",
+    "vfx-artist": "technical-artist", "ai-programmer": "combat-designer",
+    "gameplay-programmer": "qa-engineer", "developer": "independent-critic",
+    "threejs-engineer": "qa-engineer", "android-engineer": "qa-engineer",
+    "performance-specialist": "qa-engineer", "qa-engineer": "independent-critic",
+    "independent-critic": "game-director", "release-engineer": "independent-critic",
+}
+ROLE_STATUSES = ("DEFINED", "SCHEDULED", "RUNNING", "COMPLETED",
+                 "FAILED", "BLOCKED", "NOT_TESTED")
+
 
 
 def _load() -> dict:
@@ -253,12 +285,15 @@ def run_workflow(project: str, goal: str, executor=None,
     by_group: dict[int, list[dict]] = {}
     for step in WORKFLOW:
         by_group.setdefault(step["group"], []).append(step)
+    fix_step = next((x for x in WORKFLOW if x.get("conditional") == "issues"), None)
+    qa_step = next((x for x in WORKFLOW if x["id"] == "qa"), None)
+    final_step = next((x for x in WORKFLOW if x["id"] == "final-review"), None)
 
     cycle = 0
     try:
         for group in sorted(by_group):
             steps = by_group[group]
-            if group == 6:  # bounded fix loop: critic → fix → QA, at most N cycles
+            if fix_step and group == fix_step["group"]:  # bounded fix loop
                 for cycle in range(1, int(max_fix_cycles) + 1):
                     review = _run_group(project, goal, [
                         s for s in WORKFLOW if s["id"] == "critic"], executor)
@@ -279,11 +314,12 @@ def run_workflow(project: str, goal: str, executor=None,
                         break
                 report["cycles"] = cycle
                 continue
-            if group == 7 and any(t["step"] == "qa" for t in report["tasks"]):
+            if qa_step and group == qa_step["group"] and any(
+                    t["step"] == "qa" for t in report["tasks"]):
                 continue
             results = _run_group(project, goal, steps, executor)
             report["tasks"].extend(results.values())
-            if group == 8:
+            if final_step and group == final_step["group"]:
                 late = results["final-review"].get("evidence", {}).get("issues") or []
                 if late:
                     report["issues"] = late
@@ -304,10 +340,50 @@ def run_workflow(project: str, goal: str, executor=None,
     return report
 
 
+def _role_status(role: str, tasks) -> str:
+    if specialists.get(role) is None:
+        return "NOT_TESTED"
+    rows = [t for t in tasks if t.get("role") == role]
+    if not rows:
+        return "DEFINED"
+    row = max(rows, key=lambda t: float(t.get("created") or 0))
+    st = row.get("status")
+    if st == "RUNNING":
+        return "RUNNING"
+    if st == opstatus.PASS:
+        return "COMPLETED"
+    if st == opstatus.FAIL:
+        return "BLOCKED" if "BLOCKED" in str(row.get("error") or "") else "FAILED"
+    if st == opstatus.BLOCKED:
+        return "BLOCKED"
+    if st == opstatus.NOT_TESTED:
+        return "SCHEDULED"
+    return "NOT_TESTED"
+
+
+def role_contract(project: str) -> dict:
+    """Defined vs actually executed status for every workflow role."""
+    with _LOCK:
+        state = _project_state(_load(), project)
+    tasks = list(state["tasks"].values())
+    out = {}
+    for role in sorted({s["role"] for s in WORKFLOW}):
+        r = specialists.get(role)
+        out[role] = {
+            "status": _role_status(role, tasks),
+            "reviewer": REVIEWERS.get(role, "independent-critic"),
+            "acceptance": list(r.acceptance) if r else [],
+            "outputs": [a.path for a in r.artifacts] if r else [],
+            "responsibilities": list(r.responsibilities) if r else [],
+        }
+    return out
+
+
 def status(project: str) -> dict:
     with _LOCK:
         state = _project_state(_load(), project)
     return {"project": project, "tasks": list(state["tasks"].values()),
             "artifacts": state["artifacts"], "history": state["history"][-200:],
             "cycles": state["cycles"], "release": state["release"],
-            "violations": state["violations"], "provider": provider_status()}
+            "violations": state["violations"], "provider": provider_status(),
+            "roles": role_contract(project)}

@@ -279,6 +279,46 @@ EXTRA_ROLES += (
         ("game-designer",), ("game", "game2d", "game3d")),
 )
 
+# Game-action production roles (real DAG participants in specialist_team).
+EXTRA_ROLES += (
+    SpecialistRole("game-director", "مدیر بازی", "کنترل هدف، دامنه و کیفیت کلی بازی",
+        ("goal",), ("scope", "vision", "acceptance", "priority"), ("project:read",),
+        (ArtifactSpec("spec/game-vision.md", "md", ("## Vision", "## Scope", "## Acceptance")),),
+        ("دامنهreal و معیار قابل تست",), ("*",)),
+    SpecialistRole("combat-designer", "طراح مبارزه", "مکانیک حمله، ترکیب، دوج و باس",
+        ("game-design.md",), ("attacks", "combo", "damage", "boss-phases"), ("project:read",),
+        (ArtifactSpec("spec/combat-design.md", "md", ("## Attacks", "## Damage", "## Boss")),),
+        ("هر حمله دارای نتیجهٔ قابل اندازهگیریreal",), ("game", "game2d", "game3d")),
+    SpecialistRole("technical-artist", "هنرمند فنی", "piperline دارایی، نور و بهینهسازی رندر",
+        ("art-direction.md",), ("assets", "materials", "shadows", "budget"), ("project:read", "project:write"),
+        (ArtifactSpec("spec/technical-art.md", "md", ("## Pipeline", "## Budget")),),
+        ("budget مشخص و قابل اجرا در Three.js",), ("game3d", "webpage")),
+    SpecialistRole("vfx-artist", "هنرمند جلوهها", "ذرات و افکتهای مبارزه",
+        ("combat-design.md",), ("sparks", "fire", "ice", "lightning", "ultimate"), ("project:read", "project:write"),
+        (ArtifactSpec("spec/vfx-design.md", "md", ("## Effects", "## Particle Budget")),),
+        ("هر افکت قابل فعالسازیbase و دارای محدودیت ذرات",), ("game2d", "game3d")),
+    SpecialistRole("ai-programmer", "برنامهنویس هوش بازی", "رفتار دشمن و باس",
+        ("combat-design.md", "level-design.md"), ("enemy-ai", "waves", "boss-phases"), ("project:read", "project:write"),
+        (ArtifactSpec("spec/ai-design.md", "md", ("## Enemies", "## Waves", "## Boss")),),
+        ("رفتارreal قابل تست در صحنه",), ("game2d", "game3d")),
+    SpecialistRole("gameplay-programmer", "برنامهنویس گیمپلی", "ادغام ورودی، انیمیشن و مبارزه",
+        ("combat-design.md", "character-animation.md"), ("input", "state", "combat", "save"), ("project:read", "project:write"),
+        (ArtifactSpec("spec/gameplay-impl.md", "md", ("## Input", "## State", "## Combat")),),
+        ("نتیجهٔ حمله و برخورد قابل ثبت",), ("game2d", "game3d")),
+    SpecialistRole("threejs-engineer", "مهندس Three.js", "صحنه، دوربین ایزومتریک و بارگذاری GLB",
+        ("architecture.md", "asset-manifest.json"), ("scene", "camera", "gltf", "render"), ("project:read", "project:write"),
+        (ArtifactSpec("spec/threejs-impl.md", "md", ("## Scene", "## Camera", "## GLTF")),),
+        ("صحنهreal در Chromium و WebGL بارگذاری شود",), ("game3d", "webpage")),
+    SpecialistRole("android-engineer", "مهندس اندروید", "بستهبندی WebAPK و مجوزها",
+        ("architecture.md",), ("webapk", "manifest", "signing", "offline"), ("project:read", "build:android"),
+        (ArtifactSpec("spec/android-build.md", "md", ("## APK", "## Permissions")),),
+        ("APK امضاشده با SHA256real",), ("*",)),
+    SpecialistRole("performance-specialist", "متخصص عملکرد", "پروفایل هدف و بودجه رندر",
+        ("technical-art.md", "vfx-design.md"), ("fps", "memory", "quality", "budget"), ("project:read",),
+        (ArtifactSpec("spec/performance-profile.md", "md", ("## Target", "## Quality", "## Budget")),),
+        ("پروفایلreal قابل اعمال در تنظیمات کیفیت",), ("game2d", "game3d")),
+)
+
 _ALL = {r.id: r for r in ROLES}
 _ALL.update({r.id: r for r in EXTRA_ROLES})
 _BY_ID = {r.id: r for r in ROLES}   # original DAG stays exactly as before

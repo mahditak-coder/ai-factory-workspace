@@ -588,6 +588,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._api_qa_status()
             elif route == "/api/qa/evidence":
                 self._api_qa_evidence()
+            elif route == "/api/game/status":
+                self._api_game_status()
             elif route == "/api/release/status":
                 self._api_release_status()
             elif route == "/api/release/artifacts":
@@ -787,6 +789,14 @@ class Handler(BaseHTTPRequestHandler):
                 self._api_team_run()
             elif route == "/api/qa/run":
                 self._api_qa_run()
+            elif route == "/api/game/create":
+                self._api_game_create()
+            elif route == "/api/game/run":
+                self._api_game_run()
+            elif route == "/api/game/apk":
+                self._api_game_apk()
+            elif route == "/api/game/art":
+                self._api_game_art()
             elif route == "/api/release/version":
                 self._api_release_version()
             elif route == "/api/release/build":
@@ -1191,6 +1201,69 @@ class Handler(BaseHTTPRequestHandler):
         from core import tasks as tasksmod
         tasksmod.finish_task(task["id"], {"ok": bool(result.get("ok"))})
         self._json({"ok": True, "task_id": task["id"], **result})
+
+    # ---- Game action studio (Three.js/WebAPK, real QA) ------------------
+    def _api_game_status(self) -> None:
+        from core import game_asset_pipeline, game_template, specialist_team
+        project = str(self._query().get("project") or "").strip()
+        if not _Name.match(project):
+            self._error(400, "پروژه نامعتبر")
+            return
+        self._json({"ok": True, "roles": specialist_team.role_contract(project),
+                    "assets": game_asset_pipeline.report(project),
+                    "profile": game_template.PROFILE,
+                    "workflow": specialist_team.workflow()})
+
+    def _api_game_create(self) -> None:
+        from core import game_template
+        data = self._read_json() or {}
+        project = str(data.get("project", "")).strip()
+        if not _Name.match(project):
+            self._error(400, "پروژه نامعتبر")
+            return
+        (PROJECTS_DIR / project).mkdir(parents=True, exist_ok=True)
+        rep = game_template.create(project, data)
+        self._json({"ok": True, **rep})
+
+    def _api_game_run(self) -> None:
+        from core import game_qa
+        data = self._read_json() or {}
+        project = str(data.get("project", "")).strip()
+        if not _Name.match(project):
+            self._error(400, "پروژه نامعتبر")
+            return
+        rep = game_qa.run(project, data)
+        self._json({"ok": True, **rep})
+
+    def _api_game_apk(self) -> None:
+        from core import game_qa
+        data = self._read_json() or {}
+        project = str(data.get("project", "")).strip()
+        wrapper = str(data.get("wrapper", project + "-APK")).strip()
+        if not all((_Name.match(project), _Name.match(wrapper))):
+            self._error(400, "پروژه نامعتبر")
+            return
+        rep = game_qa.apk_report(project, wrapper,
+                                 str(data.get("version") or "1.0.0"))
+        if not rep.get("ok"):
+            self._error(502, str(rep.get("error") or "apk-failed"))
+            return
+        self._json({"ok": True, **rep})
+
+    def _api_game_art(self) -> None:
+        from core import game_asset_pipeline
+        data = self._read_json() or {}
+        project = str(data.get("project", "")).strip()
+        if not _Name.match(project):
+            self._error(400, "پروژه نامعتبر")
+            return
+        rep = game_asset_pipeline.generate_concept_art(
+            project, str(data.get("prompt") or ""),
+            str(data.get("slug") or "concept"))
+        if not rep.get("ok"):
+            self._error(502, str(rep.get("reason") or rep.get("error")))
+            return
+        self._json({"ok": True, **rep})
 
     # ---- Release studio (versions, builds, artifacts, gates) ------------
     def _api_release_status(self) -> None:

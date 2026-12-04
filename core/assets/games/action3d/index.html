@@ -1,0 +1,22 @@
+<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>هستهٔ اکشن سهبعدی Factory</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0a1122;color:#e8f0ff;font-family:Tahoma,sans-serif;overflow:hidden}
+#game{width:100vw;height:100vh;display:block;touch-action:none}
+#hud{position:fixed;top:.4rem;right:.5rem;font-size:.85rem;text-shadow:0 1px 3px #000;pointer-events:none}
+#actions{position:fixed;bottom:.6rem;left:.5rem;display:flex;gap:.35rem;flex-wrap:wrap;max-width:62vw}
+#actions button{padding:.6rem .7rem;border:0;border-radius:10px;background:#2563eb;color:#fff;font:inherit;touch-action:none}
+#joy{position:fixed;bottom:.8rem;right:.8rem;width:108px;height:108px;border:2px solid #5b8bd0;border-radius:50%;opacity:.55;touch-action:none}
+#knob{position:absolute;left:39px;top:39px;width:30px;height:30px;border-radius:50%;background:#8ecbff}
+#selftest{position:fixed;top:2rem;right:.5rem;max-width:70vw;font-size:.75rem;white-space:pre-wrap;color:#9fe0ff}
+</style>
+<script type="importmap">{"imports":{"three":"./vendor/three/three.module.js"}}</script></head>
+<body><canvas id="game"></canvas>
+<div id="hud">HP <span id="hp">100</span> · دشمن <span id="enemy">0</span> · موج <span id="wave">1</span> · <span id="fps">—</span></div>
+<div id="actions">
+<button id="attack" type="button">حمله</button><button id="combo" type="button">ترکیبی</button>
+<button id="dodge" type="button">دوج</button><button id="special" type="button">Special</button>
+<button id="ultimate" type="button">Ultimate</button></div>
+<div id="joy"><div id="knob"></div></div><pre id="selftest" hidden></pre>
+<script type="module" src="./js/main.js"></script></body></html>
