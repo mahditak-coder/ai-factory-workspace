@@ -1039,6 +1039,53 @@ if ($("#qaRun")) {
   $("#qaProject").addEventListener("change", loadQA);
 }
 
+/* ---------------- 3D game studio ---------------- */
+async function loadGame() {
+  const project = $("#gameProject").value.trim();
+  if (!project) return;
+  try {
+    const d = await api("/api/game/status?project=" + encodeURIComponent(project));
+    const roles = d.roles || {};
+    const done = Object.values(roles).filter(r => r.status === "COMPLETED").length;
+    msg("#gameStatus", "پروفایل " + esc(d.profile.device) + " · " +
+      Object.keys(roles).length + " نقش (" + done + " کامل) · " +
+      (d.assets.count || 0) + " دارایی", "ok");
+    $("#gameRoles").innerHTML = Object.keys(roles).map(k =>
+      '<div class="kv"><strong>' + esc(k) + '</strong><span class="badge ' +
+      (roles[k].status === "COMPLETED" ? "b-ok" : "b-bad") + '">' +
+      esc(roles[k].status) + '</span></div>').join("");
+    $("#gameAssets").innerHTML = (d.assets.assets || []).map(a =>
+      '<div class="kv"><span>' + esc(a.path) + '</span><span>' +
+      esc((a.sha256 || "").slice(0, 12)) + '</span></div>').join("") || "داراییای ثبت نشده است";
+  } catch (e) { msg("#gameStatus", "خطا: " + e.message, "bad"); }
+}
+async function gameCall(path, body, target) {
+  const project = $("#gameProject").value.trim();
+  if (!project) { msg(target, "پروژه لازم است", "bad"); return; }
+  msg(target, "در حال اجرا …", "");
+  try {
+    const r = await api(path, { method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(Object.assign({ project }, body)) });
+    if (r.checks) {
+      $("#gameChecks").innerHTML = Object.keys(r.checks).map(k =>
+        '<div class="kv"><span>' + esc(k) + '</span><span class="badge ' +
+        (r.checks[k] ? "b-ok" : "b-bad") + '">' + String(r.checks[k]) + '</span></div>').join("");
+    }
+    msg(target, "انجام شد — " + ((r.sha256 || "").slice(0, 16) ||
+      (r.status || "ok")), "ok");
+  } catch (e) { msg(target, e.message, "bad"); }
+  await loadGame();
+}
+if ($("#gameCreate")) {
+  $("#gameProject").addEventListener("change", loadGame);
+  $("#gameCreate").addEventListener("click", () => gameCall("/api/game/create", {}, "#gameStatus"));
+  $("#gameRun").addEventListener("click", () => gameCall("/api/game/run", { quality: "high" }, "#gameStatus"));
+  $("#gameAPK").addEventListener("click", () => gameCall("/api/game/apk", { version: "1.0.0" }, "#gameStatus"));
+  $("#gameArt").addEventListener("click", () => gameCall("/api/game/art", {
+    prompt: $("#gameArtPrompt").value, slug: "concept" }, "#gameArtMsg"));
+}
+
 /* ---------------- release studio ---------------- */
 async function loadRelease() {
   const product = $("#relProduct").value.trim();
@@ -1121,6 +1168,7 @@ $("#btnRefresh").addEventListener("click", () => {
       $("#qaProject").innerHTML = $("#teamProject").innerHTML;
       await loadQA();
       await loadRelease();
+      if ($("#gameProject")) await loadGame();
     }
   } catch (e) {
     $("#projList").textContent = "خطا در راه‌اندازی: " + e.message;

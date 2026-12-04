@@ -40,6 +40,7 @@
       <button data-t="team" class="tab">تیم متخصصان</button>
       <button data-t="qa" class="tab">کیفیت</button>
       <button data-t="release" class="tab">انتشار</button>
+      <button data-t="game" class="tab">بازی سهبعدی</button>
     </div>
   </details>
 </nav>
@@ -389,6 +390,35 @@
     </div>
     <div id="relResult" class="msg">—</div>
     <div id="relHistory" class="placeholder">—</div>
+  </div>
+</section>
+
+<!-- ================= استودیوی بازی سهبعدی ================= -->
+<section class="tabcard" data-t="game" hidden>
+  <div class="card">
+    <h2>استودیوی بازی اکشن Three.js</h2>
+    <p class="muted">قالب محلی r180، دوربین ایزومتریک، مبارزه، VFX و WebAPK —全部 از API واقعی Factory.</p>
+    <div class="ws-row">
+      <label for="gameProject">پروژه مستقل</label><input id="gameProject" dir="ltr" maxlength="64" placeholder="game-probe">
+      <button id="gameCreate" class="btn small">ایجاد قالب</button>
+      <button id="gameRun" class="btn small ghost">اجرایreal QA</button>
+      <button id="gameAPK" class="btn small ghost">APK امضاشده</button>
+    </div>
+    <div id="gameStatus" class="msg">—</div>
+    <div id="gameChecks" class="placeholder">—</div>
+  </div>
+  <div class="card">
+    <h2>تیم متخصصان بازی</h2>
+    <div id="gameRoles" class="placeholder">—</div>
+    <div id="gameAssets" class="placeholder">—</div>
+  </div>
+  <div class="card">
+    <h2>تولید دارایی دوبعدی با Cloudflare</h2>
+    <div class="ws-row">
+      <input id="gameArtPrompt" maxlength="400" placeholder="Concept Art / Texture prompt">
+      <button id="gameArt" class="btn small ghost">تولید تصویرreal</button>
+    </div>
+    <div id="gameArtMsg" class="msg">—</div>
   </div>
 </section>
 
