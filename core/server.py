@@ -584,6 +584,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._api_qa_status()
             elif route == "/api/qa/evidence":
                 self._api_qa_evidence()
+            elif route == "/api/release/status":
+                self._api_release_status()
+            elif route == "/api/release/artifacts":
+                self._api_release_artifacts()
             # AF-03: موتور اندروید + Release Center
             elif route == "/api/engines":
                 self._api_engines_list()
@@ -777,6 +781,18 @@ class Handler(BaseHTTPRequestHandler):
                 self._api_team_run()
             elif route == "/api/qa/run":
                 self._api_qa_run()
+            elif route == "/api/release/version":
+                self._api_release_version()
+            elif route == "/api/release/build":
+                self._api_release_build()
+            elif route == "/api/release/rc":
+                self._api_release_rc()
+            elif route == "/api/release/stable":
+                self._api_release_stable()
+            elif route == "/api/release/rollback":
+                self._api_release_rollback()
+            elif route == "/api/release/publish":
+                self._api_release_publish()
             elif route == "/api/cloudflare/credentials":
                 self._api_cloudflare_save()
             elif route == "/api/cloudflare/delete":
@@ -1162,6 +1178,117 @@ class Handler(BaseHTTPRequestHandler):
         from core import tasks as tasksmod
         tasksmod.finish_task(task["id"], {"ok": bool(result.get("ok"))})
         self._json({"ok": True, "task_id": task["id"], **result})
+
+    # ---- Release studio (versions, builds, artifacts, gates) ------------
+    def _api_release_status(self) -> None:
+        from core import release_studio
+        product = str(self._query().get("product") or "").strip()
+        if not _Name.match(product):
+            self._error(400, "محصول نامعتبر")
+            return
+        self._json({"ok": True, **release_studio.status(product)})
+
+    def _api_release_artifacts(self) -> None:
+        from core import release_studio
+        product = str(self._query().get("product") or "").strip()
+        if not _Name.match(product):
+            self._error(400, "محصول نامعتبر")
+            return
+        arts = release_studio.status(product)["artifacts"]
+        q = str(self._query().get("kind") or "").strip()
+        if q:
+            arts = [a for a in arts if a.get("kind") == q]
+        self._json({"ok": True, "artifacts": arts})
+
+    def _api_release_version(self) -> None:
+        from core import release_studio
+        data = self._read_json()
+        if data is None:
+            self._error(400, "invalid JSON body")
+            return
+        try:
+            rec = release_studio.set_version(
+                str(data.get("product", "")).strip(),
+                str(data.get("version", "")).strip(),
+                str(data.get("reason", "")).strip(),
+                str(data.get("change_type", "patch")))
+        except ValueError as exc:
+            self._error(400, str(exc)); return
+        self._json({"ok": True, **rec})
+
+    def _api_release_build(self) -> None:
+        from core import release_studio
+        data = self._read_json()
+        if data is None:
+            self._error(400, "invalid JSON body")
+            return
+        product = str(data.get("product", "")).strip()
+        ptype = str(data.get("product_type", "")).strip()
+        version = str(data.get("version", "")).strip()
+        if not all((_Name.match(product), ptype, version)):
+            self._error(400, "invalid build request"); return
+        rep = release_studio.build(product, ptype, version, data)
+        if not rep["ok"]:
+            self._error(502, str(rep["errors"])); return
+        regs = []
+        for a in rep["artifacts"]:
+            if a["path"] in ("meta.json", "README.md"):
+                continue
+            regs.append(release_studio.register_artifact(
+                product, version, a["path"], ptype, rep.get("run_id", "engine")))
+        self._json({"ok": True, "build": rep, "artifacts": regs})
+
+    def _api_release_rc(self) -> None:
+        from core import release_studio
+        data = self._read_json()
+        if data is None:
+            self._error(400, "invalid JSON body")
+            return
+        try:
+            rec = release_studio.create_rc(
+                str(data.get("product", "")).strip(),
+                str(data.get("version", "")).strip(),
+                data.get("changes") or {}, data.get("limitations") or [],
+                data.get("artifact_ids") or None)
+        except ValueError as exc:
+            self._error(412, str(exc)); return
+        self._json({"ok": True, **rec})
+
+    def _api_release_stable(self) -> None:
+        from core import release_studio
+        data = self._read_json()
+        if data is None:
+            self._error(400, "invalid JSON body")
+            return
+        try:
+            rec = release_studio.approve_stable(
+                str(data.get("release_id", "")).strip(),
+                str(data.get("reason", "")).strip(),
+                str(data.get("owner", "")).strip())
+        except (ValueError, KeyError) as exc:
+            self._error(412, str(exc)); return
+        self._json({"ok": True, **rec})
+
+    def _api_release_rollback(self) -> None:
+        from core import release_studio
+        data = self._read_json()
+        if data is None:
+            self._error(400, "invalid JSON body")
+            return
+        try:
+            rec = release_studio.rollback(
+                str(data.get("release_id", "")).strip(),
+                str(data.get("target_id", "")).strip(),
+                str(data.get("reason", "")).strip())
+        except (ValueError, KeyError) as exc:
+            self._error(412, str(exc)); return
+        self._json({"ok": True, **rec})
+
+    def _api_release_publish(self) -> None:
+        from core import release_studio
+        data = self._read_json() or {}
+        self._json({"ok": True, **release_studio.external_publish(
+            str(data.get("release_id", "")).strip())})
 
     # ---- Central QA (real evidence, gate, bounded auto-fix) -------------
     def _api_qa_status(self) -> None:
