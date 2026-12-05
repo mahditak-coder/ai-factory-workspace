@@ -439,17 +439,26 @@
   <div class="card">
     <h2>پیشنمایش و نسخهها</h2>
     <div id="studioPreview" class="placeholder">—</div>
+    <div class="ws-row"><label for="studioVersion">نسخهٔ فعال:</label>
+      <select id="studioVersion"></select></div>
     <div class="ws-row"><input id="studioArtKind" dir="ltr" maxlength="32" value="design" placeholder="kind">
       <input id="studioArtFile" dir="ltr" maxlength="80" value="variant.txt" placeholder="filename">
       <input id="studioArtText" maxlength="600" placeholder="متن یا توضیح نسخه"></div>
     <div class="ws-row"><button id="studioAddArt" class="btn small ghost">ثبت نسخهٔ جدید</button>
       <button id="studioFeedback" class="btn small ghost">ثبت نظر</button>
       <button id="studioApproveArt" class="btn small">تأیید نسخه</button></div>
+    <div class="ws-row"><button id="studioSelect" class="btn small ghost">انتخاب نسخه</button>
+      <button id="studioCompare" class="btn small ghost">مقایسه با نسخهٔ قبل</button>
+      <button id="studioRollback" class="btn small ghost">بازگشت به نسخهٔ قبل</button></div>
+    <div id="studioCompareOut" class="placeholder">—</div>
+    <div class="ws-row"><button id="studioPlaySfx" class="btn small ghost">تولید و پخش صدا</button></div>
+    <audio id="studioAudio" controls style="max-width:100%;display:none"></audio>
     <div id="studioMsg" class="msg">—</div>
   </div>
   <div class="card">
     <h2>رابطها و وضعیت واقعی</h2>
     <div id="studioRegistries" class="placeholder">—</div>
+    <div id="studioCapabilities" class="placeholder">—</div>
   </div>
 </section>
 

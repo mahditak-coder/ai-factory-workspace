@@ -1041,26 +1041,45 @@ if ($("#qaRun")) {
 
 /* ---------------- interactive production studio ---------------- */
 let studioCurrent = null;
+let studioField = null;
+let studioVersions = [];
+const STUDIO_IMAGE_MIMES = ["image/png", "image/jpeg", "image/gif", "image/webp", "image/svg+xml"];
+
 async function loadStudio() {
   const p = $("#studioProject").value.trim(); if (!p) return;
   try {
     const d = await api("/api/discovery/status?project=" + encodeURIComponent(p));
-    const s = d.spec || {};
-    $("#studioSpec").innerHTML = JSON.stringify(s, null, 1).slice(0, 2500);
+    // textContent, never innerHTML: user answers must not become markup.
+    $("#studioSpec").textContent = JSON.stringify(d.spec || {}, null, 1).slice(0, 2500);
+    studioField = d.next_field || studioField || "goal";
     msg("#studioQuestion", d.approved ? "سند تأیید شد ✓" :
-      "مرحلهٔ Discovery — " + (d.answers ? Object.keys(d.answers).length : 0) + " پاسخ", "");
+      "مرحلهٔ Discovery — " + (d.answers ? Object.keys(d.answers).length : 0) +
+      " پاسخ · فیلد بعدی: " + studioField, "");
     const st = await api("/api/studio/status?project=" + encodeURIComponent(p));
-    studioCurrent = st.artifacts[0] || null;
-    $("#studioPreview").innerHTML = st.artifacts.map(a =>
+    studioVersions = st.artifacts.slice().sort((a, b) => a.version - b.version);
+    const selected = st.artifacts.find(a => a.id === st.selected[a.kind]);
+    studioCurrent = selected || studioVersions[studioVersions.length - 1] || null;
+    const sel = $("#studioVersion");
+    sel.innerHTML = studioVersions.map(a =>
+      '<option value="' + esc(a.id) + '"' + (studioCurrent && a.id === studioCurrent.id ? ' selected' : '') +
+      '>v' + a.version + ' · ' + esc(a.kind) + ' · ' + esc((a.sha256 || "").slice(0, 10)) +
+      (a.integrity !== "OK" ? ' · ' + esc(a.integrity) : '') + '</option>').join("");
+    sel.onchange = () => { studioCurrent = studioVersions.find(a => a.id === sel.value) || null; };
+    $("#studioPreview").innerHTML = studioVersions.map(a =>
       '<div class="kv"><span>' + esc(a.kind) + ' v' + a.version + '</span><span>' +
-      esc((a.sha256 || "").slice(0, 12)) + '</span></div>' +
-      (a.mime && a.mime.startsWith('image/') ? '<img style="max-width:100%;height:auto" src="/api/studio/preview?project=' +
-        encodeURIComponent(p) + '&id=' + encodeURIComponent(a.id) + '">' : '')).join("") ||
+      esc((a.sha256 || "").slice(0, 12)) + ' · ' + esc(a.integrity || "OK") + '</span></div>' +
+      (STUDIO_IMAGE_MIMES.indexOf(a.mime) >= 0 ?
+        '<img style="max-width:100%;height:auto" alt="preview v' + a.version +
+        '" src="/api/studio/preview?project=' + encodeURIComponent(p) +
+        '&id=' + encodeURIComponent(a.id) + '">' : '')).join("") ||
       "اثری ثبت نشده است";
     const agents = await api("/api/agents/registry");
     $("#studioRegistries").innerHTML = "ایجنتها: " + agents.summary.total +
       " · " + agents.summary.active + " فعال · Provider: " +
-      (agents.summary.provider.connection || "BLOCKED");
+      esc(agents.summary.provider.connection || "BLOCKED");
+    $("#studioCapabilities").textContent =
+      "پیشنمایش تصویر: PASS · پیشنمایش صوت WAV: PASS · " +
+      "پیشنمایش زنده HTML: NOT IMPLEMENTED · پیشنمایش تعاملی GLB: NOT IMPLEMENTED";
   } catch (e) { msg("#studioMsg", "خطا: " + e.message, "bad"); }
 }
 async function studioCall(path, body, target) {
@@ -1070,7 +1089,10 @@ async function studioCall(path, body, target) {
     const r = await api(path, { method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(Object.assign({ project: p }, body)) });
-    if (r.question) msg("#studioQuestion", r.question.question, "");
+    if (r.question) {
+      studioField = r.question.field;
+      msg("#studioQuestion", r.question.question, "");
+    }
     msg(target, "انجام شد", "ok");
   } catch (e) { msg(target, e.message, "bad"); }
   await loadStudio();
@@ -1084,10 +1106,38 @@ if ($("#studioStart")) {
     content_b64: btoa(unescape(encodeURIComponent($("#studioArtText").value || "variant"))),
     producer: "workspace-user", note: $("#studioArtText").value.slice(0, 300)
   }, "#studioMsg"));
-  $("#studioAnswerBtn").addEventListener("click", () => studioCall("/api/discovery/answer", { field: $("#studioSpec").dataset.field || "goal", value: $("#studioAnswer").value }, "#studioMsg"));
+  $("#studioAnswerBtn").addEventListener("click", () => studioCall("/api/discovery/answer", {
+    field: studioField || "goal", value: $("#studioAnswer").value
+  }, "#studioMsg"));
   $("#studioApprove").addEventListener("click", () => studioCall("/api/discovery/approve", { approver: "workspace-user" }, "#studioMsg"));
   $("#studioFeedback").addEventListener("click", () => studioCall("/api/studio/feedback", { id: studioCurrent && studioCurrent.id, note: $("#studioAnswer").value }, "#studioMsg"));
   $("#studioApproveArt").addEventListener("click", () => studioCall("/api/studio/approve", { id: studioCurrent && studioCurrent.id, approver: "workspace-user" }, "#studioMsg"));
+  $("#studioSelect").addEventListener("click", () => studioCall("/api/studio/select", { id: studioCurrent && studioCurrent.id }, "#studioMsg"));
+  $("#studioCompare").addEventListener("click", async () => {
+    if (studioVersions.length < 2) return msg("#studioMsg", "دو نسخه لازم است", "bad");
+    const a = studioVersions[studioVersions.length - 2], b = studioVersions[studioVersions.length - 1];
+    try {
+      const r = await api("/api/studio/compare", { method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ project: $("#studioProject").value.trim(), a: a.id, b: b.id }) });
+      $("#studioCompareOut").textContent = "v" + a.version + " ↔ v" + b.version +
+        " · changed_ratio=" + (r.changed_ratio === undefined ? "—" : r.changed_ratio) +
+        (r.text_diff ? "\n" + r.text_diff.slice(0, 800) : "");
+      msg("#studioMsg", "مقایسه انجام شد", "ok");
+    } catch (e) { msg("#studioMsg", e.message, "bad"); }
+  });
+  $("#studioRollback").addEventListener("click", () => studioCall("/api/studio/rollback", {
+    kind: studioCurrent ? studioCurrent.kind : "design"
+  }, "#studioMsg"));
+  $("#studioPlaySfx").addEventListener("click", async () => {
+    try {
+      const r = await api("/api/audio/sfx?kind=hit", { method: "POST" });
+      const a = $("#studioAudio");
+      a.style.display = "block";
+      a.src = "/api/audio/file?name=" + encodeURIComponent(r.path.split("/").pop());
+      msg("#studioMsg", "صدای واقعی WAV تولید شد", "ok");
+    } catch (e) { msg("#studioMsg", e.message, "bad"); }
+  });
 }
 
 /* ---------------- 3D game studio ---------------- */

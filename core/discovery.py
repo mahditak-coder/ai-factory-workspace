@@ -165,11 +165,24 @@ def revoke(project: str, reason: str) -> dict:
     return rec["approval"]
 
 
+def next_field(project: str) -> str | None:
+    """Peek at the next unanswered field without mutating session state."""
+    rec = _load()["sessions"].get(project)
+    if rec is None:
+        return None
+    for key in FIELDS:
+        if not str(rec["answers"].get(key) or "").strip() and key not in rec["asked"]:
+            return key
+    return None
+
+
 def status(project: str) -> dict:
     rec = _load()["sessions"].get(project)
     if rec is None:
-        return {"project": project, "started": False, "approved": False}
+        return {"project": project, "started": False, "approved": False,
+                "next_field": None}
     return {"project": project, "started": True, "answers": rec["answers"],
-            "asked": rec["asked"], "contradictions": contradictions(rec["answers"]),
+            "asked": rec["asked"], "next_field": next_field(project),
+            "contradictions": contradictions(rec["answers"]),
             "spec": rec["spec"], "approval": rec["approval"],
             "approved": is_approved(project)}

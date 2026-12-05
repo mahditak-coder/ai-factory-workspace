@@ -6,18 +6,65 @@ import hashlib
 import json
 import mimetypes
 import os
-import shutil
+import re
 import threading
 import time
 import uuid
 from pathlib import Path
 
 import core.config as config
-from core import discovery
+from core import discovery, paths
 
 _STORE = config.PROJECT_ROOT / "data" / "studio.json"
 _LOCK = threading.RLock()
 ROOT = config.PROJECT_ROOT / "WORKDIR" / "studio"
+
+# Safe preview formats only. text/html and GLB are deliberately excluded:
+# live HTML and interactive 3D are NOT IMPLEMENTED in this workspace.
+PREVIEW_MIMES = frozenset({
+    "image/png", "image/jpeg", "image/gif", "image/webp", "image/svg+xml",
+    "audio/wav", "audio/mpeg", "audio/ogg", "text/plain",
+})
+_KIND_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
+_FILE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
+
+
+def _inside(path: Path, root: Path) -> bool:
+    try:
+        p, r = path.resolve(), root.resolve()
+        return p == r or r in p.parents
+    except OSError:
+        return False
+
+
+def _artifact_path(rec: dict) -> Path:
+    """Resolve a stored artifact path and guarantee it stays in the workspace."""
+    if not paths.project_name_valid(rec.get("project", "")):
+        raise ValueError("invalid-artifact-project")
+    p = config.PROJECT_ROOT / rec["path"]
+    if not _inside(p, ROOT) or not _inside(p, config.PROJECT_ROOT):
+        raise PermissionError("artifact-path-escapes-workspace")
+    return p
+
+
+def _live_hash(rec: dict) -> str:
+    p = _artifact_path(rec)
+    if not p.is_file():
+        return "MISSING"
+    return hashlib.sha256(p.read_bytes()).hexdigest()
+
+
+def _atomic_write(path: Path, data: bytes) -> None:
+    tmp = path.with_name(path.name + ".tmp-" + uuid.uuid4().hex[:8])
+    try:
+        with open(tmp, "xb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    finally:
+        if tmp.exists():
+            tmp.unlink(missing_ok=True)
 
 
 def _load() -> dict:
@@ -44,29 +91,42 @@ def _state(data: dict, project: str) -> dict:
 
 def add_artifact(project: str, kind: str, filename: str, content: bytes,
                  producer: str = "", note: str = "") -> dict:
-    if not project or "/" in kind or "\\" in kind or not filename:
-        raise ValueError("invalid-artifact-path")
-    safe = Path(filename).name
+    if not paths.project_name_valid(project) or not _KIND_RE.match(kind or ""):
+        raise ValueError("invalid-artifact-project-or-kind")
+    safe = Path(str(filename or "")).name
+    if not _FILE_RE.match(safe):
+        raise ValueError("invalid-artifact-filename")
     aid = "art-" + uuid.uuid4().hex[:10]
     version = 1
     with _LOCK:
         data = _load(); st = _state(data, project)
-        version = 1 + sum(1 for a in st["artifacts"].values()
-                          if a["kind"] == kind and a["source_name"] == safe)
+        siblings = [a for a in st["artifacts"].values()
+                    if a["kind"] == kind and a["source_name"] == safe]
+        version = 1 + len(siblings)
         d = ROOT / project / kind / aid
         d.mkdir(parents=True, exist_ok=True)
         p = d / safe
-        p.write_bytes(content)
+        _atomic_write(p, content)
         rec = {"id": aid, "project": project, "kind": kind, "version": version,
                "source_name": safe, "path": str(p.relative_to(config.PROJECT_ROOT)),
                "sha256": hashlib.sha256(content).hexdigest(), "bytes": len(content),
                "mime": mimetypes.guess_type(safe)[0] or "application/octet-stream",
                "producer": producer[:120], "note": note[:300],
-               "at": time.time(), "approved": False, "superseded": False}
+               "at": time.time(), "approved": False, "superseded": False,
+               "integrity": "OK"}
+        # A new version invalidates every earlier approval of the same kind.
+        revoked = []
+        for old in siblings:
+            ap = st["approvals"].get(old["id"])
+            if ap and not ap["revoked"]:
+                ap["revoked"] = True
+                old["approved"] = False
+                revoked.append(old["id"])
         st["artifacts"][aid] = rec
         st["selected"][kind] = aid
         st["history"].append({"at": time.time(), "event": "artifact-added",
-                              "id": aid, "version": version, "kind": kind})
+                              "id": aid, "version": version, "kind": kind,
+                              "revoked": revoked})
         _save(data)
         return rec
 
@@ -91,9 +151,16 @@ def select_variant(project: str, artifact_id: str) -> dict:
         art = st["artifacts"].get(artifact_id)
         if art is None:
             raise KeyError("artifact-not-found")
+        previous = st["selected"].get(art["kind"])
         st["selected"][art["kind"]] = artifact_id
+        if previous and previous != artifact_id:
+            ap = st["approvals"].get(previous)
+            if ap and not ap["revoked"] and ap["sha256"] != art["sha256"]:
+                ap["revoked"] = True
+                if previous in st["artifacts"]:
+                    st["artifacts"][previous]["approved"] = False
         st["history"].append({"at": time.time(), "event": "variant-selected",
-                              "id": artifact_id})
+                              "id": artifact_id, "previous": previous or ""})
         _save(data)
         return art
 
@@ -102,13 +169,22 @@ def preview(project: str, artifact_id: str) -> dict:
     art = get(project, artifact_id)
     if art is None:
         raise KeyError("artifact-not-found")
-    p = config.PROJECT_ROOT / art["path"]
+    p = _artifact_path(art)
     if not p.is_file():
-        raise FileNotFoundError(art["path"])
-    return {"id": art["id"], "kind": art["kind"], "path": art["path"],
-            "mime": art["mime"], "url": "/api/studio/preview?project=" +
-            project + "&id=" + artifact_id, "sha256": art["sha256"],
-            "bytes": art["bytes"], "version": art["version"]}
+        raise FileNotFoundError("artifact-file-missing")
+    live = hashlib.sha256(p.read_bytes()).hexdigest()
+    if live != art["sha256"]:
+        raise ValueError("artifact-hash-mismatch")
+    mime = art["mime"]
+    previewable = mime in PREVIEW_MIMES
+    return {"id": art["id"], "kind": art["kind"], "project": project,
+            "path": art["path"], "mime": mime,
+            "previewable": previewable,
+            "reason": "" if previewable else "NOT IMPLEMENTED: " + mime,
+            "url": "/api/studio/preview?project=" + project +
+                   "&id=" + artifact_id if previewable else "",
+            "sha256": art["sha256"], "bytes": art["bytes"],
+            "version": art["version"]}
 
 
 def compare(project: str, a_id: str, b_id: str) -> dict:
@@ -116,7 +192,7 @@ def compare(project: str, a_id: str, b_id: str) -> dict:
     if not a or not b:
         raise KeyError("artifact-not-found")
     out = {"a": a["sha256"], "b": b["sha256"], "same": a["sha256"] == b["sha256"]}
-    pa, pb = config.PROJECT_ROOT / a["path"], config.PROJECT_ROOT / b["path"]
+    pa, pb = _artifact_path(a), _artifact_path(b)
     if a["mime"].startswith("image/") and pa.is_file() and pb.is_file():
         try:
             from PIL import Image, ImageChops
@@ -181,14 +257,20 @@ def approve(project: str, artifact_id: str, approver: str) -> dict:
 def is_approved(project: str, artifact_id: str = "") -> bool:
     with _LOCK:
         st = _state(_load(), project)
+    def valid(aid: str, ap: dict) -> bool:
+        art = st["artifacts"].get(aid)
+        if not art or ap["revoked"] or ap["sha256"] != art["sha256"]:
+            return False
+        # An approval is only as good as the bytes currently on disk.
+        try:
+            return _live_hash(art) == ap["sha256"]
+        except (OSError, ValueError, PermissionError):
+            return False
+
     if artifact_id:
         rec = st["approvals"].get(artifact_id)
-        art = st["artifacts"].get(artifact_id)
-        return bool(rec and not rec["revoked"] and art and
-                    rec["sha256"] == art["sha256"])
-    return any(not a["revoked"] and
-               st["artifacts"].get(aid, {}).get("sha256") == a["sha256"]
-               for aid, a in st["approvals"].items())
+        return bool(rec and valid(artifact_id, rec))
+    return any(valid(aid, ap) for aid, ap in st["approvals"].items())
 
 
 def invalidate(project: str, artifact_id: str, reason: str) -> dict:
@@ -223,9 +305,29 @@ def rollback(project: str, kind: str) -> dict:
 
 
 def status(project: str) -> dict:
+    if not paths.project_name_valid(project):
+        raise ValueError("invalid-project-name")
     with _LOCK:
-        st = _state(_load(), project)
-    return {"project": project, "artifacts": list(st["artifacts"].values()),
-            "selected": st["selected"], "approvals": st["approvals"],
-            "feedback": st["feedback"][-50:], "history": st["history"][-100:],
-            "approved": is_approved(project)}
+        data = _load(); st = _state(data, project)
+        rows = list(st["artifacts"].values())
+        changed = False
+        for art in rows:
+            live = _live_hash(art)
+            state = "OK" if live == art["sha256"] else \
+                    "MISSING" if live == "MISSING" else "MISMATCH"
+            if art.get("integrity") != state:
+                art["integrity"] = state
+                changed = True
+            if state != "OK":
+                ap = st["approvals"].get(art["id"])
+                if ap and not ap["revoked"]:
+                    ap["revoked"] = True
+                    art["approved"] = False
+                    changed = True
+        if changed:
+            _save(data)
+        return {"project": project, "artifacts": rows,
+                "selected": dict(st["selected"]),
+                "approvals": dict(st["approvals"]),
+                "feedback": st["feedback"][-50:], "history": st["history"][-100:],
+                "approved": is_approved(project)}

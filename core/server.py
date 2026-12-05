@@ -598,6 +598,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._api_coding_status()
             elif route == "/api/audio/status":
                 self._api_audio_status()
+            elif route == "/api/audio/file":
+                self._api_audio_file()
             elif route == "/api/arsenal/status":
                 self._api_arsenal_status()
             elif route == "/api/studio/preview":
@@ -821,6 +823,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._api_studio_invalidate()
             elif route == "/api/studio/compare":
                 self._api_studio_compare()
+            elif route == "/api/studio/rollback":
+                self._api_studio_rollback()
             elif route == "/api/coding/local":
                 self._api_coding_local()
             elif route == "/api/audio/sfx":
@@ -1253,14 +1257,35 @@ class Handler(BaseHTTPRequestHandler):
         from core import studio
         q = self._query()
         project = str(q.get("project") or "").strip()
-        art = studio.preview(project, str(q.get("id") or "").strip())
-        p = PROJECT_ROOT / art["path"]
+        if not _Name.match(project):
+            self._error(400, "پروژه نامعتبر")
+            return
+        try:
+            art = studio.preview(project, str(q.get("id") or "").strip())
+        except (KeyError, FileNotFoundError, ValueError, PermissionError) as exc:
+            self._error(404, str(exc) or "پیشنمایش ناموجود")
+            return
+        if not art.get("previewable"):
+            self._error(403, art.get("reason") or "NOT IMPLEMENTED")
+            return
+        try:
+            p = studio._artifact_path(studio.get(project, art["id"]))
+            body = p.read_bytes()
+        except (OSError, ValueError, PermissionError) as exc:
+            self._error(404, type(exc).__name__)
+            return
         self.send_response(200)
         self.send_header("Content-Type", art["mime"])
-        self.send_header("Content-Length", str(p.stat().st_size))
+        self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy", "default-src 'none'; sandbox")
+        self.send_header("Content-Disposition", "inline")
         self.end_headers()
-        self.wfile.write(p.read_bytes())
+        try:
+            self.wfile.write(body)
+        except BrokenPipeError:
+            pass
 
     def _api_discovery_status(self) -> None:
         from core import discovery
@@ -1282,6 +1307,31 @@ class Handler(BaseHTTPRequestHandler):
     def _api_audio_status(self) -> None:
         from core import audio_studio
         self._json({"ok": True, **audio_studio.status()})
+
+    def _api_audio_file(self) -> None:
+        """Serve only real WAV files generated inside the audio workspace."""
+        from core import audio_studio
+        import re
+        name = str(self._query().get("name") or "").strip()
+        if not re.match(r"^(sfx|music)-[A-Za-z0-9_-]{1,40}\.wav$", name):
+            self._error(400, "invalid-audio-name")
+            return
+        p = (audio_studio.OUT / name).resolve()
+        root = audio_studio.OUT.resolve()
+        if root not in p.parents or not p.is_file():
+            self._error(404, "audio-not-found")
+            return
+        body = p.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", "audio/wav")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        try:
+            self.wfile.write(body)
+        except BrokenPipeError:
+            pass
 
     def _api_arsenal_status(self) -> None:
         from core import open_source_registry as osr
@@ -1393,6 +1443,16 @@ class Handler(BaseHTTPRequestHandler):
         except KeyError as exc:
             self._error(404, str(exc)); return
         self._json({"ok": True, **rec})
+
+    def _api_studio_rollback(self) -> None:
+        from core import studio
+        data = self._read_json() or {}
+        try:
+            rec = studio.rollback(str(data.get("project") or ""),
+                                  str(data.get("kind") or ""))
+        except (KeyError, ValueError) as exc:
+            self._error(409, str(exc)); return
+        self._json({"ok": True, "artifact": rec})
 
     def _api_coding_local(self) -> None:
         from core import coding_engines
