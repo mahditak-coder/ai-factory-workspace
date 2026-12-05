@@ -284,39 +284,39 @@ EXTRA_ROLES += (
     SpecialistRole("game-director", "مدیر بازی", "کنترل هدف، دامنه و کیفیت کلی بازی",
         ("goal",), ("scope", "vision", "acceptance", "priority"), ("project:read",),
         (ArtifactSpec("spec/game-vision.md", "md", ("## Vision", "## Scope", "## Acceptance")),),
-        ("دامنهreal و معیار قابل تست",), ("*",)),
+        ("دامنهreal و معیار قابل تست",), (), ("*",)),
     SpecialistRole("combat-designer", "طراح مبارزه", "مکانیک حمله، ترکیب، دوج و باس",
         ("game-design.md",), ("attacks", "combo", "damage", "boss-phases"), ("project:read",),
         (ArtifactSpec("spec/combat-design.md", "md", ("## Attacks", "## Damage", "## Boss")),),
-        ("هر حمله دارای نتیجهٔ قابل اندازهگیریreal",), ("game", "game2d", "game3d")),
+        ("هر حمله دارای نتیجهٔ قابل اندازهگیریreal",), (), ("game", "game2d", "game3d")),
     SpecialistRole("technical-artist", "هنرمند فنی", "piperline دارایی، نور و بهینهسازی رندر",
         ("art-direction.md",), ("assets", "materials", "shadows", "budget"), ("project:read", "project:write"),
         (ArtifactSpec("spec/technical-art.md", "md", ("## Pipeline", "## Budget")),),
-        ("budget مشخص و قابل اجرا در Three.js",), ("game3d", "webpage")),
+        ("budget مشخص و قابل اجرا در Three.js",), (), ("game3d", "webpage")),
     SpecialistRole("vfx-artist", "هنرمند جلوهها", "ذرات و افکتهای مبارزه",
         ("combat-design.md",), ("sparks", "fire", "ice", "lightning", "ultimate"), ("project:read", "project:write"),
         (ArtifactSpec("spec/vfx-design.md", "md", ("## Effects", "## Particle Budget")),),
-        ("هر افکت قابل فعالسازیbase و دارای محدودیت ذرات",), ("game2d", "game3d")),
+        ("هر افکت قابل فعالسازیbase و دارای محدودیت ذرات",), (), ("game2d", "game3d")),
     SpecialistRole("ai-programmer", "برنامهنویس هوش بازی", "رفتار دشمن و باس",
         ("combat-design.md", "level-design.md"), ("enemy-ai", "waves", "boss-phases"), ("project:read", "project:write"),
         (ArtifactSpec("spec/ai-design.md", "md", ("## Enemies", "## Waves", "## Boss")),),
-        ("رفتارreal قابل تست در صحنه",), ("game2d", "game3d")),
+        ("رفتارreal قابل تست در صحنه",), (), ("game2d", "game3d")),
     SpecialistRole("gameplay-programmer", "برنامهنویس گیمپلی", "ادغام ورودی، انیمیشن و مبارزه",
         ("combat-design.md", "character-animation.md"), ("input", "state", "combat", "save"), ("project:read", "project:write"),
         (ArtifactSpec("spec/gameplay-impl.md", "md", ("## Input", "## State", "## Combat")),),
-        ("نتیجهٔ حمله و برخورد قابل ثبت",), ("game2d", "game3d")),
+        ("نتیجهٔ حمله و برخورد قابل ثبت",), (), ("game2d", "game3d")),
     SpecialistRole("threejs-engineer", "مهندس Three.js", "صحنه، دوربین ایزومتریک و بارگذاری GLB",
         ("architecture.md", "asset-manifest.json"), ("scene", "camera", "gltf", "render"), ("project:read", "project:write"),
         (ArtifactSpec("spec/threejs-impl.md", "md", ("## Scene", "## Camera", "## GLTF")),),
-        ("صحنهreal در Chromium و WebGL بارگذاری شود",), ("game3d", "webpage")),
+        ("صحنهreal در Chromium و WebGL بارگذاری شود",), (), ("game3d", "webpage")),
     SpecialistRole("android-engineer", "مهندس اندروید", "بستهبندی WebAPK و مجوزها",
         ("architecture.md",), ("webapk", "manifest", "signing", "offline"), ("project:read", "build:android"),
         (ArtifactSpec("spec/android-build.md", "md", ("## APK", "## Permissions")),),
-        ("APK امضاشده با SHA256real",), ("*",)),
+        ("APK امضاشده با SHA256real",), (), ("*",)),
     SpecialistRole("performance-specialist", "متخصص عملکرد", "پروفایل هدف و بودجه رندر",
         ("technical-art.md", "vfx-design.md"), ("fps", "memory", "quality", "budget"), ("project:read",),
         (ArtifactSpec("spec/performance-profile.md", "md", ("## Target", "## Quality", "## Budget")),),
-        ("پروفایلreal قابل اعمال در تنظیمات کیفیت",), ("game2d", "game3d")),
+        ("پروفایلreal قابل اعمال در تنظیمات کیفیت",), (), ("game2d", "game3d")),
 )
 
 # Unified production-studio roles with concrete output contracts.
@@ -491,23 +491,64 @@ def for_product(product_type: str = "") -> list[SpecialistRole]:
             if "*" in r.product_types or product_type in r.product_types]
 
 
-def parallel_groups(product_type: str = "") -> list[list[str]]:
-    """Only independent roles may run together (bounded to 2 workers)."""
-    roles = for_product(product_type)
-    by_depth: dict[int, list[str]] = {}
+class DagError(ValueError):
+    """The role DAG is invalid: unknown dependency or a dependency cycle."""
+
+
+def validate_dag(roles: tuple[SpecialistRole, ...] | list[SpecialistRole] | None = None
+                 ) -> dict[str, int]:
+    """Validate the WHOLE role registry and return each role's DAG depth.
+
+    Unknown dependencies and cycles are hard errors — they are never silently
+    ignored or hidden behind depth zero. The same single registry (_BY_ID) is
+    used for every role, including roles added in the future.
+    """
+    scope = list(roles) if roles is not None else list(_BY_ID.values())
+    scope_ids = {r.id for r in scope}
+
+    for r in scope:
+        for dep in r.depends_on:
+            if dep == r.id:
+                raise DagError("چرخه وابستگی: %s -> %s" % (r.id, r.id))
+            if dep not in scope_ids:
+                raise DagError("وابستگی ناشناخته: نقش '%s' به '%s' وابسته است "
+                               "که در رجیستری ثبت نشده است" % (r.id, dep))
+
+    # Only dependencies inside the validated scope affect scheduling. A role
+    # outside the product scope is still part of the validated global DAG.
+    edges = {r.id: [d for d in r.depends_on if d in scope_ids] for r in scope}
     memo: dict[str, int] = {}
+    visiting: list[str] = []
+    on_path: set[str] = set()
 
-    def depth(r: SpecialistRole) -> int:
-        if r.id in memo:
-            return memo[r.id]
-        # Roles whose dependencies are not registered are treated as roots;
-        # a cycle is broken by memoising an in-progress role at depth 0.
-        memo[r.id] = 0
-        known = [d for d in r.depends_on if d in _BY_ID and d != r.id]
-        if known:
-            memo[r.id] = 1 + max(depth(_BY_ID[d]) for d in known)
-        return memo[r.id]
+    def depth(rid: str) -> int:
+        if rid in memo:
+            return memo[rid]
+        if rid in on_path:
+            start = visiting.index(rid)
+            chain = visiting[start:] + [rid]
+            raise DagError("چرخه وابستگی: " + " -> ".join(chain))
+        visiting.append(rid)
+        on_path.add(rid)
+        deps = edges[rid]
+        memo[rid] = 0 if not deps else 1 + max(depth(d) for d in deps)
+        on_path.discard(rid)
+        visiting.pop()
+        return memo[rid]
 
-    for r in roles:
-        by_depth.setdefault(depth(r), []).append(r.id)
+    for r in scope:
+        depth(r.id)
+    return memo
+
+
+def parallel_groups(product_type: str = "") -> list[list[str]]:
+    """Only independent roles may run together (bounded to 2 workers).
+
+    The complete DAG is validated before any group is produced; an invalid
+    dependency or cycle always raises DagError with the role ids involved.
+    """
+    depths = validate_dag()
+    by_depth: dict[int, list[str]] = {}
+    for r in for_product(product_type):
+        by_depth.setdefault(depths[r.id], []).append(r.id)
     return [by_depth[k] for k in sorted(by_depth)]
