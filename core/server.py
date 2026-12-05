@@ -588,6 +588,20 @@ class Handler(BaseHTTPRequestHandler):
                 self._api_qa_status()
             elif route == "/api/qa/evidence":
                 self._api_qa_evidence()
+            elif route == "/api/studio/status":
+                self._api_studio_status()
+            elif route == "/api/discovery/status":
+                self._api_discovery_status()
+            elif route == "/api/agents/registry":
+                self._api_agents_registry()
+            elif route == "/api/coding/status":
+                self._api_coding_status()
+            elif route == "/api/audio/status":
+                self._api_audio_status()
+            elif route == "/api/arsenal/status":
+                self._api_arsenal_status()
+            elif route == "/api/studio/preview":
+                self._api_studio_preview()
             elif route == "/api/game/status":
                 self._api_game_status()
             elif route == "/api/release/status":
@@ -789,6 +803,30 @@ class Handler(BaseHTTPRequestHandler):
                 self._api_team_run()
             elif route == "/api/qa/run":
                 self._api_qa_run()
+            elif route == "/api/discovery/start":
+                self._api_discovery_start()
+            elif route == "/api/discovery/answer":
+                self._api_discovery_answer()
+            elif route == "/api/discovery/approve":
+                self._api_discovery_approve()
+            elif route == "/api/studio/artifact":
+                self._api_studio_artifact()
+            elif route == "/api/studio/select":
+                self._api_studio_select()
+            elif route == "/api/studio/approve":
+                self._api_studio_approve()
+            elif route == "/api/studio/feedback":
+                self._api_studio_feedback()
+            elif route == "/api/studio/invalidate":
+                self._api_studio_invalidate()
+            elif route == "/api/studio/compare":
+                self._api_studio_compare()
+            elif route == "/api/coding/local":
+                self._api_coding_local()
+            elif route == "/api/audio/sfx":
+                self._api_audio_sfx()
+            elif route == "/api/audio/music":
+                self._api_audio_music()
             elif route == "/api/game/create":
                 self._api_game_create()
             elif route == "/api/game/run":
@@ -1201,6 +1239,180 @@ class Handler(BaseHTTPRequestHandler):
         from core import tasks as tasksmod
         tasksmod.finish_task(task["id"], {"ok": bool(result.get("ok"))})
         self._json({"ok": True, "task_id": task["id"], **result})
+
+    # ---- Interactive production studio ----------------------------------
+    def _api_studio_status(self) -> None:
+        from core import studio
+        project = str(self._query().get("project") or "").strip()
+        if not _Name.match(project):
+            self._error(400, "پروژه نامعتبر")
+            return
+        self._json({"ok": True, **studio.status(project)})
+
+    def _api_studio_preview(self) -> None:
+        from core import studio
+        q = self._query()
+        project = str(q.get("project") or "").strip()
+        art = studio.preview(project, str(q.get("id") or "").strip())
+        p = PROJECT_ROOT / art["path"]
+        self.send_response(200)
+        self.send_header("Content-Type", art["mime"])
+        self.send_header("Content-Length", str(p.stat().st_size))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(p.read_bytes())
+
+    def _api_discovery_status(self) -> None:
+        from core import discovery
+        project = str(self._query().get("project") or "").strip()
+        if not _Name.match(project):
+            self._error(400, "پروژه نامعتبر")
+            return
+        self._json({"ok": True, **discovery.status(project)})
+
+    def _api_agents_registry(self) -> None:
+        from core import agent_registry
+        self._json({"ok": True, "agents": agent_registry.profiles(),
+                    "summary": agent_registry.summary()})
+
+    def _api_coding_status(self) -> None:
+        from core import coding_engines
+        self._json({"ok": True, "engines": coding_engines.status()})
+
+    def _api_audio_status(self) -> None:
+        from core import audio_studio
+        self._json({"ok": True, **audio_studio.status()})
+
+    def _api_arsenal_status(self) -> None:
+        from core import open_source_registry as osr
+        self._json({"ok": True, "projects": osr.profiles(),
+                    "summary": osr.summary()})
+
+    def _api_discovery_start(self) -> None:
+        from core import discovery
+        data = self._read_json() or {}
+        project = str(data.get("project", "")).strip()
+        if not _Name.match(project):
+            self._error(400, "پروژه نامعتبر")
+            return
+        rec = discovery.start(project, str(data.get("idea") or ""))
+        q = discovery.next_question(project)
+        self._json({"ok": True, "session": rec, "question": q})
+
+    def _api_discovery_answer(self) -> None:
+        from core import discovery
+        data = self._read_json() or {}
+        project = str(data.get("project", "")).strip()
+        if not _Name.match(project):
+            self._error(400, "پروژه نامعتبر")
+            return
+        discovery.answer(project, str(data.get("field") or ""),
+                         str(data.get("value") or ""))
+        rec = discovery.status(project)
+        self._json({"ok": True, "question": discovery.next_question(project),
+                    "spec": discovery.spec(project), "status": rec})
+
+    def _api_discovery_approve(self) -> None:
+        from core import discovery
+        data = self._read_json() or {}
+        project = str(data.get("project", "")).strip()
+        try:
+            rec = discovery.approve(project, str(data.get("approver") or ""),
+                                    str(data.get("reason") or ""))
+        except (ValueError, KeyError) as exc:
+            self._error(409, str(exc)); return
+        self._json({"ok": True, "approval": rec})
+
+    def _api_studio_artifact(self) -> None:
+        from core import studio
+        import base64
+        data = self._read_json() or {}
+        project = str(data.get("project", "")).strip()
+        try:
+            raw = base64.b64decode(str(data.get("content_b64") or ""),
+                                   validate=True)
+        except Exception:
+            self._error(400, "invalid base64 content"); return
+        try:
+            rec = studio.add_artifact(project, str(data.get("kind") or "design"),
+                str(data.get("filename") or "asset.bin"), raw,
+                str(data.get("producer") or ""), str(data.get("note") or ""))
+        except ValueError as exc:
+            self._error(400, str(exc)); return
+        self._json({"ok": True, "artifact": rec,
+                    "preview": studio.preview(project, rec["id"])})
+
+    def _api_studio_select(self) -> None:
+        from core import studio
+        data = self._read_json() or {}
+        try:
+            rec = studio.select_variant(str(data.get("project") or ""),
+                                        str(data.get("id") or ""))
+        except KeyError as exc:
+            self._error(404, str(exc)); return
+        self._json({"ok": True, "artifact": rec})
+
+    def _api_studio_approve(self) -> None:
+        from core import studio
+        data = self._read_json() or {}
+        try:
+            rec = studio.approve(str(data.get("project") or ""),
+                                 str(data.get("id") or ""),
+                                 str(data.get("approver") or ""))
+        except (ValueError, KeyError) as exc:
+            self._error(409, str(exc)); return
+        self._json({"ok": True, "approval": rec})
+
+    def _api_studio_feedback(self) -> None:
+        from core import studio
+        data = self._read_json() or {}
+        try:
+            rec = studio.feedback(str(data.get("project") or ""),
+                str(data.get("id") or ""), str(data.get("note") or ""),
+                str(data.get("author") or "user"))
+        except KeyError as exc:
+            self._error(404, str(exc)); return
+        self._json({"ok": True, "feedback": rec})
+
+    def _api_studio_invalidate(self) -> None:
+        from core import studio
+        data = self._read_json() or {}
+        try:
+            rec = studio.invalidate(str(data.get("project") or ""),
+                str(data.get("id") or ""), str(data.get("reason") or ""))
+        except KeyError as exc:
+            self._error(404, str(exc)); return
+        self._json({"ok": True, **rec})
+
+    def _api_studio_compare(self) -> None:
+        from core import studio
+        data = self._read_json() or {}
+        try:
+            rec = studio.compare(str(data.get("project") or ""),
+                str(data.get("a") or ""), str(data.get("b") or ""))
+        except KeyError as exc:
+            self._error(404, str(exc)); return
+        self._json({"ok": True, **rec})
+
+    def _api_coding_local(self) -> None:
+        from core import coding_engines
+        data = self._read_json() or {}
+        rec = coding_engines.run_local_patch(
+            str(data.get("project") or ""), str(data.get("path") or ""),
+            str(data.get("content") or ""), str(data.get("verify") or "python"))
+        if rec["status"] != "PASS":
+            self._error(500, rec.get("stderr") or "local-patch-failed"); return
+        self._json({"ok": True, **rec})
+
+    def _api_audio_sfx(self) -> None:
+        from core import audio_studio
+        self._json({"ok": True, **audio_studio.sfx(
+            str(self._query().get("kind") or "hit"))})
+
+    def _api_audio_music(self) -> None:
+        from core import audio_studio
+        self._json({"ok": True, **audio_studio.music(
+            str(self._query().get("style") or "calm"))})
 
     # ---- Game action studio (Three.js/WebAPK, real QA) ------------------
     def _api_game_status(self) -> None:
