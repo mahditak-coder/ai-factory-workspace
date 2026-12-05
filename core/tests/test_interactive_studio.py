@@ -126,6 +126,8 @@ class EnginesTest(unittest.TestCase):
         self.assertEqual(st["opencode"]["status"], "PASS")
         self.assertEqual(st["local-patch"]["status"], "PASS")
         self.assertEqual(st["aider"]["status"], "BLOCKED")
+        self.assertEqual(st["codex"]["status"], "BLOCKED")
+        self.assertEqual(st["claude"]["status"], "NOT TESTED")
 
     def test_paid_provider_blocked_without_approval(self):
         r = model_providers.assert_allowed("openrouter", False)

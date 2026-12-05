@@ -36,6 +36,12 @@ def status() -> dict:
             avail, reason = True, ""
         else:
             avail = bool(shutil.which(spec["tool"]))
+            if avail and key == "claude":
+                # Binary present is not proof of usable auth or accepted terms.
+                out[key] = {"title": spec["title"], "primary": spec["primary"],
+                            "status": "NOT TESTED",
+                            "reason": "binary present; authentication and terms not validated"}
+                continue
             reason = "" if avail else "binary not installed"
         out[key] = {"title": spec["title"], "primary": spec["primary"],
                     "status": "PASS" if avail else "BLOCKED", "reason": reason}
