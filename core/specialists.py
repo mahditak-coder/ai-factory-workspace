@@ -319,9 +319,165 @@ EXTRA_ROLES += (
         ("پروفایلreal قابل اعمال در تنظیمات کیفیت",), ("game2d", "game3d")),
 )
 
+# Unified production-studio roles with concrete output contracts.
+EXTRA_ROLES += (
+    SpecialistRole("factory-director", "مدیر کارخانه", "کنترل هدف کلی و تخصیص منابع",
+        ('goal',), ('scope', 'resources', 'priority'), ('project:read',),
+        (ArtifactSpec("spec/factory-director.md", "md", ("## Output", "## Acceptance")),),
+        ("خروجیreal و معیار قابل تست",), (), ("*",)),
+    SpecialistRole("product-manager", "مدیر محصول", "تبدیل نیاز به الزاماتfirst",
+        ('goal',), ('requirements', 'priority', 'acceptance'), ('project:read',),
+        (ArtifactSpec("spec/product-manager.md", "md", ("## Output", "## Acceptance")),),
+        ("خروجیreal و معیار قابل تست",), (), ("*",)),
+    SpecialistRole("project-manager", "مدیر پروژه", "زمانبندی و وضعیت مراحل",
+        ('requirements',), ('schedule', 'status', 'risks'), ('project:read',),
+        (ArtifactSpec("spec/project-manager.md", "md", ("## Output", "## Acceptance")),),
+        ("خروجیreal و معیار قابل تست",), ('product-manager',), ("*",)),
+    SpecialistRole("workflow-manager", "مدیر گردش کار", "ترتیب و وابستگی مراحل",
+        ('schedule',), ('dag', 'gates', 'approval'), ('project:read',),
+        (ArtifactSpec("spec/workflow-manager.md", "md", ("## Output", "## Acceptance")),),
+        ("خروجیreal و معیار قابل تست",), ('project-manager',), ("*",)),
+    SpecialistRole("resource-manager", "مدیر منابع", "بودجه و سهمیه منابع",
+        ('goal',), ('budget', 'quota', 'limits'), ('project:read',),
+        (ArtifactSpec("spec/resource-manager.md", "md", ("## Output", "## Acceptance")),),
+        ("خروجیreal و معیار قابل تست",), ('factory-director',), ("*",)),
+    SpecialistRole("agent-orchestrator", "هماهنگکننده ایجنتها", "اجرای ایمن و قابل ردیابی نقشها",
+        ('dag',), ('dispatch', 'status', 'handoff'), ('project:read', 'project:write'),
+        (ArtifactSpec("spec/agent-orchestrator.md", "md", ("## Output", "## Acceptance")),),
+        ("خروجیreal و معیار قابل تست",), ('workflow-manager',), ("*",)),
+    SpecialistRole("product-researcher", "پژوهشگر محصول", "تحلیل نیاز و سناریوها",
+        ('goal',), ('user-needs', 'scenarios', 'insights'), ('project:read',),
+        (ArtifactSpec("spec/product-researcher.md", "md", ("## Output", "## Acceptance")),),
+        ("خروجیreal و معیار قابل تست",), ('product-manager',), ("*",)),
+    SpecialistRole("competitor-analyst", "تحلیلگر رقبا", "بررسی محصولات مشابه",
+        ('goal',), ('competitors', 'gap', 'positioning'), ('project:read',),
+        (ArtifactSpec("spec/competitor-analyst.md", "md", ("## Output", "## Acceptance")),),
+        ("خروجیreal و معیار قابل تست",), ('market-researcher',), ("*",)),
+    SpecialistRole("product-strategist", "استراتژیست محصول", "تعریف ارزش و تمایز",
+        ('market-research.md',), ('value', 'differentiation', 'roadmap'), ('project:read',),
+        (ArtifactSpec("spec/product-strategist.md", "md", ("## Output", "## Acceptance")),),
+        ("خروجیreal و معیار قابل تست",), ('competitor-analyst',), ("*",)),
+    SpecialistRole("business-analyst", "تحلیلگر کسبوکار", "مدل درآمد و هزینه",
+        ('product-strategy.md',), ('revenue', 'cost', 'risks'), ('project:read',),
+        (ArtifactSpec("spec/business-analyst.md", "md", ("## Output", "## Acceptance")),),
+        ("خروجیreal و معیار قابل تست",), ('product-strategist',), ("*",)),
+    SpecialistRole("revenue-strategist", "استراتژیست درآمد", "مدل درآمدی متناسب",
+        ('business-analysis.md',), ('monetization', 'pricing', 'limits'), ('project:read',),
+        (ArtifactSpec("spec/revenue-strategist.md", "md", ("## Output", "## Acceptance")),),
+        ("خروجیreal و معیار قابل تست",), ('business-analyst',), ("*",)),
+    SpecialistRole("customer-experience-researcher", "پژوهشگر تجربه مشتری", "تحلیل مسیر و نقاط درد",
+        ('product-research.md',), ('journey', 'pain-points', 'opportunities'), ('project:read',),
+        (ArtifactSpec("spec/customer-experience-researcher.md", "md", ("## Output", "## Acceptance")),),
+        ("خروجیreal و معیار قابل تست",), ('product-researcher',), ("*",)),
+    SpecialistRole("interview-agent", "ایجنت مصاحبه", "پرسش مرحلهای بدون تکرار",
+        ('goal',), ('questions', 'answers', 'contradictions'), ('project:read',),
+        (ArtifactSpec("spec/interview-agent.md", "md", ("## Output", "## Acceptance")),),
+        ("خروجیreal و معیار قابل تست",), ('product-manager',), ("*",)),
+    SpecialistRole("creative-director", "مدیر خلاق", "یکپارچگی سبک و روایت",
+        ('product-brief.md',), ('vision', 'style', 'tone'), ('project:read',),
+        (ArtifactSpec("spec/creative-director.md", "md", ("## Output", "## Acceptance")),),
+        ("خروجیreal و معیار قابل تست",), ('product-manager',), ("*",)),
+    SpecialistRole("story-writer", "نویسنده داستان", "متن روایت واقعی",
+        ('game-vision.md',), ('story', 'dialogue', 'tone'), ('project:read', 'project:write'),
+        (ArtifactSpec("spec/story-writer.md", "md", ("## Output", "## Acceptance")),),
+        ("خروجیreal و معیار قابل تست",), ('creative-director',), ("*",)),
+    SpecialistRole("narrative-designer", "طراح روایت", "ساختار جهان و مراحل روایی",
+        ('story.md',), ('world', 'arc', 'beats'), ('project:read',),
+        (ArtifactSpec("spec/narrative-designer.md", "md", ("## Output", "## Acceptance")),),
+        ("خروجیreal و معیار قابل تست",), ('story-writer',), ("*",)),
+    SpecialistRole("2d-artist", "هنرمند دوبعدی", "تولید sprite و texture",
+        ('art-direction.md',), ('sprites', 'textures', 'atlas'), ('project:read', 'project:write'),
+        (ArtifactSpec("spec/2d-artist.md", "md", ("## Output", "## Acceptance")),),
+        ("خروجیreal و معیار قابل تست",), ('art-director',), ("*",)),
+    SpecialistRole("3d-artist", "هنرمند سهبعدی", "مدل و materialreal",
+        ('art-direction.md',), ('models', 'materials', 'license'), ('project:read', 'project:write'),
+        (ArtifactSpec("spec/3d-artist.md", "md", ("## Output", "## Acceptance")),),
+        ("خروجیreal و معیار قابل تست",), ('art-director',), ("*",)),
+    SpecialistRole("music-composer", "آهنگساز", "موسیقیreal قابل پخش",
+        ('audio-design.md',), ('music', 'loops', 'license'), ('project:read', 'project:write'),
+        (ArtifactSpec("spec/music-composer.md", "md", ("## Output", "## Acceptance")),),
+        ("خروجیreal و معیار قابل تست",), ('audio-designer',), ("*",)),
+    SpecialistRole("copywriter", "نویسنده متن", "متن رابط و بازاریابی فارسی",
+        ('product-brief.md',), ('ui-copy', 'marketing', 'tone'), ('project:read', 'project:write'),
+        (ArtifactSpec("spec/copywriter.md", "md", ("## Output", "## Acceptance")),),
+        ("خروجیreal و معیار قابل تست",), ('creative-director',), ("*",)),
+    SpecialistRole("game-technical-director", "مدیر فنی بازی", "معماری و بودجه اجرا",
+        ('game-design.md',), ('architecture', 'budget', 'engine'), ('project:read',),
+        (ArtifactSpec("spec/game-technical-director.md", "md", ("## Output", "## Acceptance")),),
+        ("خروجیreal و معیار قابل تست",), ('software-architect',), ("*",)),
+    SpecialistRole("frontend-developer", "توسعهدهنده فرانتاند", "رابطreal و تعامل",
+        ('design-spec.md',), ('ui', 'interaction', 'responsive'), ('project:read', 'project:write'),
+        (ArtifactSpec("spec/frontend-developer.md", "md", ("## Output", "## Acceptance")),),
+        ("خروجیreal و معیار قابل تست",), ('software-architect',), ("*",)),
+    SpecialistRole("backend-developer", "توسعهدهنده بکند", "API و ذخیرهreal",
+        ('architecture.md',), ('api', 'storage', 'tests'), ('project:read', 'project:write'),
+        (ArtifactSpec("spec/backend-developer.md", "md", ("## Output", "## Acceptance")),),
+        ("خروجیreal و معیار قابل تست",), ('software-architect',), ("*",)),
+    SpecialistRole("fullstack-developer", "توسعهدهنده فولاستک", "اتصالrealfrontend و backend",
+        ('architecture.md',), ('integration', 'runtime', 'tests'), ('project:read', 'project:write'),
+        (ArtifactSpec("spec/fullstack-developer.md", "md", ("## Output", "## Acceptance")),),
+        ("خروجیreal و معیار قابل تست",), ('software-architect',), ("*",)),
+    SpecialistRole("database-engineer", "مهندس دیتابیس", "schema و migration امن",
+        ('architecture.md',), ('schema', 'migration', 'safety'), ('project:read', 'project:write'),
+        (ArtifactSpec("spec/database-engineer.md", "md", ("## Output", "## Acceptance")),),
+        ("خروجیreal و معیار قابل تست",), ('backend-developer',), ("*",)),
+    SpecialistRole("devops-engineer", "مهندس DevOps", "CI و محیط اجرا",
+        ('architecture.md',), ('ci', 'environment', 'deploy'), ('project:read',),
+        (ArtifactSpec("spec/devops-engineer.md", "md", ("## Output", "## Acceptance")),),
+        ("خروجیreal و معیار قابل تست",), ('software-architect',), ("*",)),
+    SpecialistRole("integration-engineer", "مهندس یکپارچگی", "اتصال ابزارها و سرویسها",
+        ('architecture.md',), ('integrations', 'contracts', 'tests'), ('project:read', 'project:write'),
+        (ArtifactSpec("spec/integration-engineer.md", "md", ("## Output", "## Acceptance")),),
+        ("خروجیreal و معیار قابل تست",), ('software-architect',), ("*",)),
+    SpecialistRole("game-tester", "تستکننده بازی", "اجرایreal سناریوها",
+        ('game-build.md',), ('playthrough', 'bugs', 'evidence'), ('project:read', 'tests:run'),
+        (ArtifactSpec("spec/game-tester.md", "md", ("## Output", "## Acceptance")),),
+        ("خروجیreal و معیار قابل تست",), ('qa-engineer',), ("*",)),
+    SpecialistRole("visual-qa", "بازرس بصری", "بررسیreal تصویر و RTL",
+        ('screenshots',), ('layout', 'contrast', 'overflow'), ('project:read',),
+        (ArtifactSpec("spec/visual-qa.md", "md", ("## Output", "## Acceptance")),),
+        ("خروجیreal و معیار قابل تست",), ('qa-engineer',), ("*",)),
+    SpecialistRole("performance-engineer", "مهندس عملکرد", "پروفایلreal FPS و حافظه",
+        ('vfx-design.md',), ('fps', 'memory', 'budget'), ('project:read', 'tests:run'),
+        (ArtifactSpec("spec/performance-engineer.md", "md", ("## Output", "## Acceptance")),),
+        ("خروجیreal و معیار قابل تست",), ('qa-engineer',), ("*",)),
+    SpecialistRole("accessibility-reviewer", "بازرس دسترسپذیری", "بررسیreal دسترسی",
+        ('ui-design.md',), ('a11y', 'contrast', 'touch'), ('project:read',),
+        (ArtifactSpec("spec/accessibility-reviewer.md", "md", ("## Output", "## Acceptance")),),
+        ("خروجیreal و معیار قابل تست",), ('qa-engineer',), ("*",)),
+    SpecialistRole("license-ip-reviewer", "بازرس مجوز و IP", "بررسیreal مجوز داراییها",
+        ('asset-manifest.json',), ('license', 'source', 'risk'), ('project:read',),
+        (ArtifactSpec("spec/license-ip-reviewer.md", "md", ("## Output", "## Acceptance")),),
+        ("خروجیreal و معیار قابل تست",), ('independent-critic',), ("*",)),
+    SpecialistRole("release-auditor", "حسابرس انتشار", "بررسیreal بسته و شواهد",
+        ('release.json',), ('artifacts', 'sha256', 'approvals'), ('project:read',),
+        (ArtifactSpec("spec/release-auditor.md", "md", ("## Output", "## Acceptance")),),
+        ("خروجیreal و معیار قابل تست",), ('independent-critic',), ("*",)),
+    SpecialistRole("build-engineer", "مهندس ساخت", "اجرایreal Build",
+        ('architecture.md',), ('build', 'artifacts', 'logs'), ('project:read', 'build:android'),
+        (ArtifactSpec("spec/build-engineer.md", "md", ("## Output", "## Acceptance")),),
+        ("خروجیreal و معیار قابل تست",), ('release-manager',), ("*",)),
+    SpecialistRole("release-manager", "مدیر انتشار", "کانال و نسخهreal",
+        ('release-report.md',), ('channel', 'version', 'approval'), ('project:read',),
+        (ArtifactSpec("spec/release-manager.md", "md", ("## Output", "## Acceptance")),),
+        ("خروجیreal و معیار قابل تست",), ('release-engineer',), ("*",)),
+    SpecialistRole("asset-manager", "مدیر داراییها", "ثبت و نسخهبندی دارایی",
+        ('asset-manifest.json',), ('registry', 'versions', 'sha256'), ('project:read', 'project:write'),
+        (ArtifactSpec("spec/asset-manager.md", "md", ("## Output", "## Acceptance")),),
+        ("خروجیreal و معیار قابل تست",), ('release-manager',), ("*",)),
+    SpecialistRole("documentation-writer", "نویسنده مستندات", "مستندreal قابل استفاده",
+        ('product-brief.md',), ('docs', 'runbook', 'limits'), ('project:read', 'project:write'),
+        (ArtifactSpec("spec/documentation-writer.md", "md", ("## Output", "## Acceptance")),),
+        ("خروجیreal و معیار قابل تست",), ('project-manager',), ("*",)),
+    SpecialistRole("version-manager", "مدیر نسخه", "SemVer و ارتباط با commit",
+        ('release-report.md',), ('version', 'git-sha', 'history'), ('project:read',),
+        (ArtifactSpec("spec/version-manager.md", "md", ("## Output", "## Acceptance")),),
+        ("خروجیreal و معیار قابل تست",), ('release-manager',), ("*",)),
+)
+
 _ALL = {r.id: r for r in ROLES}
 _ALL.update({r.id: r for r in EXTRA_ROLES})
-_BY_ID = {r.id: r for r in ROLES}   # original DAG stays exactly as before
+_BY_ID = dict(_ALL)   # single source of truth for all roles
 
 
 
@@ -331,7 +487,7 @@ def get(role_id: str) -> SpecialistRole | None:
 
 
 def for_product(product_type: str = "") -> list[SpecialistRole]:
-    return [r for r in ROLES
+    return [r for r in _ALL.values()
             if "*" in r.product_types or product_type in r.product_types]
 
 
@@ -344,8 +500,12 @@ def parallel_groups(product_type: str = "") -> list[list[str]]:
     def depth(r: SpecialistRole) -> int:
         if r.id in memo:
             return memo[r.id]
-        memo[r.id] = 0 if not r.depends_on else 1 + max(
-            depth(_BY_ID[d]) for d in r.depends_on if d in _BY_ID)
+        # Roles whose dependencies are not registered are treated as roots;
+        # a cycle is broken by memoising an in-progress role at depth 0.
+        memo[r.id] = 0
+        known = [d for d in r.depends_on if d in _BY_ID and d != r.id]
+        if known:
+            memo[r.id] = 1 + max(depth(_BY_ID[d]) for d in known)
         return memo[r.id]
 
     for r in roles:

@@ -32,7 +32,10 @@ class ContractTest(unittest.TestCase):
     def test_dependencies_and_parallel_groups(self):
         self.assertFalse(collab.can_start("none", "developer")[0])
         groups = specialists.parallel_groups("webapp")
-        self.assertEqual(groups[0], ["product-architect"])
+        # The unified registry now exposes all 74 roles, so the root group is
+        # broader than the original nine-role DAG. The original DAG order must
+        # still hold (asserted below) and the lead role stays in the root group.
+        self.assertIn("product-architect", groups[0])
         flat = [x for g in groups for x in g]
         self.assertLess(flat.index("software-architect"), flat.index("developer"))
         self.assertLess(flat.index("ui-ux-designer"), flat.index("developer"))
