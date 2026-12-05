@@ -101,6 +101,12 @@ class OpenCodeGateway:
     def prompt(self, project: str, session_id: str, text: str,
                model: str | None = None, variant: str | None = None,
                agent: str | None = None) -> dict:
+        # Cost policy is enforced on every real model-call path, not only in
+        # the reporting API. The guard is offline and never leaks credentials.
+        from core import model_providers
+        decision = model_providers.guard_call("opencode", model=model)
+        if decision["status"] != "PASS":
+            raise PermissionError("model call blocked: " + decision["reason"])
         return self._b.prompt(project, session_id, text, model=model,
                               variant=variant, agent=agent)
 
