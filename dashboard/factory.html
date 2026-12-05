@@ -41,6 +41,7 @@
       <button data-t="qa" class="tab">کیفیت</button>
       <button data-t="release" class="tab">انتشار</button>
       <button data-t="game" class="tab">بازی سهبعدی</button>
+      <button data-t="studio" class="tab">استودیو تعاملی</button>
     </div>
   </details>
 </nav>
@@ -419,6 +420,36 @@
       <button id="gameArt" class="btn small ghost">تولید تصویرreal</button>
     </div>
     <div id="gameArtMsg" class="msg">—</div>
+  </div>
+</section>
+
+<!-- ================= استودیو تعاملی ================= -->
+<section class="tabcard" data-t="studio" hidden>
+  <div class="card">
+    <h2>قبل از تولید — بشناسیم و طراحیم</h2>
+    <div class="ws-row"><input id="studioProject" dir="ltr" maxlength="64" placeholder="product-id">
+      <input id="studioIdea" maxlength="400" placeholder="ایدهٔ محصول">
+      <button id="studioStart" class="btn small">شروعDiscovery</button></div>
+    <div id="studioQuestion" class="msg">—</div>
+    <div class="ws-row"><input id="studioAnswer" maxlength="400" placeholder="پاسخ شما">
+      <button id="studioAnswerBtn" class="btn small ghost">ثبت پاسخ</button>
+      <button id="studioApprove" class="btn small">تأیید سند مشخصات</button></div>
+    <div id="studioSpec" class="placeholder">—</div>
+  </div>
+  <div class="card">
+    <h2>پیشنمایش و نسخهها</h2>
+    <div id="studioPreview" class="placeholder">—</div>
+    <div class="ws-row"><input id="studioArtKind" dir="ltr" maxlength="32" value="design" placeholder="kind">
+      <input id="studioArtFile" dir="ltr" maxlength="80" value="variant.txt" placeholder="filename">
+      <input id="studioArtText" maxlength="600" placeholder="متن یا توضیح نسخه"></div>
+    <div class="ws-row"><button id="studioAddArt" class="btn small ghost">ثبت نسخهٔ جدید</button>
+      <button id="studioFeedback" class="btn small ghost">ثبت نظر</button>
+      <button id="studioApproveArt" class="btn small">تأیید نسخه</button></div>
+    <div id="studioMsg" class="msg">—</div>
+  </div>
+  <div class="card">
+    <h2>رابطها و وضعیت واقعی</h2>
+    <div id="studioRegistries" class="placeholder">—</div>
   </div>
 </section>
 

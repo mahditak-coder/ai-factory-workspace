@@ -1039,6 +1039,57 @@ if ($("#qaRun")) {
   $("#qaProject").addEventListener("change", loadQA);
 }
 
+/* ---------------- interactive production studio ---------------- */
+let studioCurrent = null;
+async function loadStudio() {
+  const p = $("#studioProject").value.trim(); if (!p) return;
+  try {
+    const d = await api("/api/discovery/status?project=" + encodeURIComponent(p));
+    const s = d.spec || {};
+    $("#studioSpec").innerHTML = JSON.stringify(s, null, 1).slice(0, 2500);
+    msg("#studioQuestion", d.approved ? "سند تأیید شد ✓" :
+      "مرحلهٔ Discovery — " + (d.answers ? Object.keys(d.answers).length : 0) + " پاسخ", "");
+    const st = await api("/api/studio/status?project=" + encodeURIComponent(p));
+    studioCurrent = st.artifacts[0] || null;
+    $("#studioPreview").innerHTML = st.artifacts.map(a =>
+      '<div class="kv"><span>' + esc(a.kind) + ' v' + a.version + '</span><span>' +
+      esc((a.sha256 || "").slice(0, 12)) + '</span></div>' +
+      (a.mime && a.mime.startsWith('image/') ? '<img style="max-width:100%;height:auto" src="/api/studio/preview?project=' +
+        encodeURIComponent(p) + '&id=' + encodeURIComponent(a.id) + '">' : '')).join("") ||
+      "اثری ثبت نشده است";
+    const agents = await api("/api/agents/registry");
+    $("#studioRegistries").innerHTML = "ایجنتها: " + agents.summary.total +
+      " · " + agents.summary.active + " فعال · Provider: " +
+      (agents.summary.provider.connection || "BLOCKED");
+  } catch (e) { msg("#studioMsg", "خطا: " + e.message, "bad"); }
+}
+async function studioCall(path, body, target) {
+  const p = $("#studioProject").value.trim();
+  if (!p) { msg(target, "پروژه لازم است", "bad"); return; }
+  try {
+    const r = await api(path, { method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(Object.assign({ project: p }, body)) });
+    if (r.question) msg("#studioQuestion", r.question.question, "");
+    msg(target, "انجام شد", "ok");
+  } catch (e) { msg(target, e.message, "bad"); }
+  await loadStudio();
+}
+if ($("#studioStart")) {
+  $("#studioProject").addEventListener("change", loadStudio);
+  $("#studioStart").addEventListener("click", () => studioCall("/api/discovery/start", { idea: $("#studioIdea").value }, "#studioMsg"));
+  $("#studioAddArt").addEventListener("click", () => studioCall("/api/studio/artifact", {
+    kind: $("#studioArtKind").value.trim() || "design",
+    filename: $("#studioArtFile").value.trim() || "variant.txt",
+    content_b64: btoa(unescape(encodeURIComponent($("#studioArtText").value || "variant"))),
+    producer: "workspace-user", note: $("#studioArtText").value.slice(0, 300)
+  }, "#studioMsg"));
+  $("#studioAnswerBtn").addEventListener("click", () => studioCall("/api/discovery/answer", { field: $("#studioSpec").dataset.field || "goal", value: $("#studioAnswer").value }, "#studioMsg"));
+  $("#studioApprove").addEventListener("click", () => studioCall("/api/discovery/approve", { approver: "workspace-user" }, "#studioMsg"));
+  $("#studioFeedback").addEventListener("click", () => studioCall("/api/studio/feedback", { id: studioCurrent && studioCurrent.id, note: $("#studioAnswer").value }, "#studioMsg"));
+  $("#studioApproveArt").addEventListener("click", () => studioCall("/api/studio/approve", { id: studioCurrent && studioCurrent.id, approver: "workspace-user" }, "#studioMsg"));
+}
+
 /* ---------------- 3D game studio ---------------- */
 async function loadGame() {
   const project = $("#gameProject").value.trim();
@@ -1169,6 +1220,7 @@ $("#btnRefresh").addEventListener("click", () => {
       await loadQA();
       await loadRelease();
       if ($("#gameProject")) await loadGame();
+      if ($("#studioProject")) await loadStudio();
     }
   } catch (e) {
     $("#projList").textContent = "خطا در راه‌اندازی: " + e.message;
